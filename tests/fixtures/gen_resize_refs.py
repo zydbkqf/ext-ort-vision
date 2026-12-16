@@ -23,6 +23,12 @@ CASES = [
     ("resize-ramp.png", "resize-ramp.ref.3x4.bin", 3, 4),
     ("resize-blocks.png", "resize-blocks.ref.5x5.bin", 5, 5),
     ("resize-ramp2.png", "resize-ramp2.ref.4x6.bin", 4, 6),
+    ("resize-noise.png", "resize-noise.ref.5x5.bin", 5, 5),
+    ("resize-checker.png", "resize-checker.ref.5x5.bin", 5, 5),
+    ("resize-row.png", "resize-row.ref.5x5.bin", 5, 5),
+    ("resize-col.png", "resize-col.ref.5x5.bin", 5, 5),
+    ("resize-up.png", "resize-up.ref.9x11.bin", 9, 11),
+    ("resize-half.png", "resize-half.ref.7x9.bin", 7, 9),
 ]
 
 

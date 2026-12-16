@@ -215,6 +215,28 @@ def _blocks(w, h):
     return a
 
 
+def _checker(w, h):
+    a = [[[0, 0, 0] for _ in range(w)] for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            v = 255 if ((x // 2 + y // 2) % 2) else 0
+            a[y][x] = [v, v, v]
+    return a
+
+
+def _noise(w, h, seed):
+    state = seed & 0x7FFFFFFF
+    a = [[[0, 0, 0] for _ in range(w)] for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            px = []
+            for _ in range(3):
+                state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+                px.append((state >> 16) & 0xFF)
+            a[y][x] = px
+    return a
+
+
 def _rgb_rows(arr):
     return [bytes(v for px in row for v in px) for row in arr]
 
@@ -226,6 +248,12 @@ def write_resize_sources():
         ("resize-ramp.png", _ramp(5, 5)),
         ("resize-blocks.png", _blocks(6, 4)),
         ("resize-ramp2.png", _ramp(7, 5)),
+        ("resize-noise.png", _noise(6, 6, 1)),
+        ("resize-checker.png", _checker(8, 8)),
+        ("resize-row.png", _noise(16, 1, 7)),
+        ("resize-col.png", _noise(1, 16, 11)),
+        ("resize-up.png", _noise(4, 4, 13)),
+        ("resize-half.png", _noise(4, 4, 17)),
     ]
     for name, arr in cases:
         h, w = len(arr), len(arr[0])

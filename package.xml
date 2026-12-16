@@ -96,6 +96,18 @@
    <file name="tests/fixtures/resize-blocks.ref.5x5.bin" role="test"/>
    <file name="tests/fixtures/resize-ramp2.png" role="test"/>
    <file name="tests/fixtures/resize-ramp2.ref.4x6.bin" role="test"/>
+   <file name="tests/fixtures/resize-noise.png" role="test"/>
+   <file name="tests/fixtures/resize-noise.ref.5x5.bin" role="test"/>
+   <file name="tests/fixtures/resize-checker.png" role="test"/>
+   <file name="tests/fixtures/resize-checker.ref.5x5.bin" role="test"/>
+   <file name="tests/fixtures/resize-row.png" role="test"/>
+   <file name="tests/fixtures/resize-row.ref.5x5.bin" role="test"/>
+   <file name="tests/fixtures/resize-col.png" role="test"/>
+   <file name="tests/fixtures/resize-col.ref.5x5.bin" role="test"/>
+   <file name="tests/fixtures/resize-up.png" role="test"/>
+   <file name="tests/fixtures/resize-up.ref.9x11.bin" role="test"/>
+   <file name="tests/fixtures/resize-half.png" role="test"/>
+   <file name="tests/fixtures/resize-half.ref.7x9.bin" role="test"/>
    <file name="tests/fixtures/truncated.png" role="test"/>
    <file name="tests/fixtures/unsupported.bin" role="test"/>
   </dir>

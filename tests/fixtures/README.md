@@ -16,6 +16,12 @@
 | `resize-ramp.png` / `resize-ramp.ref.3x4.bin` | 5×5 斜坡 RGB 与 OpenCV 3×4 双线性参考，020 逐像素比对 |
 | `resize-blocks.png` / `resize-blocks.ref.5x5.bin` | 6×4 色块 RGB 与 OpenCV 5×5 参考，含锐边过渡 |
 | `resize-ramp2.png` / `resize-ramp2.ref.4x6.bin` | 7×5 斜坡 RGB 与 OpenCV 4×6 非均匀缩放参考 |
+| `resize-noise.png` / `resize-noise.ref.5x5.bin` | 确定性伪随机 6×6 噪声与 5×5 参考，覆盖高频舍入边界 |
+| `resize-checker.png` / `resize-checker.ref.5x5.bin` | 8×8 棋盘格与 5×5 参考，覆盖高频交替 |
+| `resize-row.png` / `resize-row.ref.5x5.bin` | 16×1 单行噪声与 5×5 参考，退化宽度边界 |
+| `resize-col.png` / `resize-col.ref.5x5.bin` | 1×16 单列噪声与 5×5 参考，退化高度边界 |
+| `resize-up.png` / `resize-up.ref.9x11.bin` | 4×4 噪声上采样到 9×11 参考 |
+| `resize-half.png` / `resize-half.ref.7x9.bin` | 4×4 噪声到 7×9 参考，含半整数系数落点 |
 | `cmyk.jpg` | CMYK JPEG，v1 明确拒绝 |
 | `truncated.png` | 流被截断的 PNG，解码失败且不留下半初始化 Image |
 | `interlaced.png` | 4×4 Adam7 隔行 PNG（灰度），v1 在逐行解码前明确拒绝，不生成错误像素 |

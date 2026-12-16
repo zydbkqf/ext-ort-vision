@@ -65,10 +65,18 @@ coefficients, a horizontal `uchar -> int` intermediate pass and a vertical
 `int -> uchar` fixed-point cast. `tests/020-resize-linear.phpt` compares the
 output byte-for-byte against committed OpenCV reference fixtures.
 
-On smooth and block-structured inputs the resampler matches OpenCV bit-exactly.
-On high-frequency or near-noise content a channel may still differ by up to
-1 LSB at a rounding boundary; the test fixtures cover the smooth/structured
-cases rather than locking that boundary tolerance.
+The resampler keeps only a rolling two-row cache of the horizontal pass, so
+intermediate memory scales with the target width rather than the source height.
+The committed fixtures cover smooth ramps, blocks, deterministic noise,
+checkerboards, degenerate one-row/one-column sources, upsampling and half-integer
+coefficient placements, all matched bit-exactly. On larger high-frequency
+downsampling a channel may still differ by up to 1 LSB at a rounding boundary;
+that residual is not locked by the strict fixtures.
+
+`Detector::resizeRgb` (alongside `letterboxInfo` and `decodeHead`) is an
+advanced, decomposed hook: it exposes a raw resize to an owned RGB byte buffer
+for composition and test verification, rather than the end-to-end detection
+path. The primary entry point remains `Detector::detect`.
 
 ## Platforms
 

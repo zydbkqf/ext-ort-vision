@@ -74,7 +74,7 @@ struct PngReadGuard {
 
 void decodePng(const uint8_t *bytes, size_t length,
                const DecodeLimits &limits, ImageBuffer &out) {
-    png_structrp png = png_create_read_struct(
+    png_structp png = png_create_read_struct(
         PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
     if (png == nullptr) {
         throw DecodeError("png: could not allocate read struct");

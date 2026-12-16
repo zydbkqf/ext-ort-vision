@@ -4,6 +4,7 @@
 
 #include "core_bridge.h"
 
+#include <cstddef>
 #include <cstring>
 #include <dlfcn.h>
 
@@ -48,22 +49,93 @@ void *resolveEntry() {
     return nullptr;
 }
 
+bool fieldCovered(const php_ort_core_api_v1 *api, size_t offset) {
+    return api->struct_size >= static_cast<uint32_t>(offset);
+}
+
+template <typename Fn>
+bool requiredField(const php_ort_core_api_v1 *api, size_t offset, Fn fn) {
+    return fieldCovered(api, offset) && fn != nullptr;
+}
+
 bool validateApi(const php_ort_core_api_v1 *api) {
-    if (api->struct_size != sizeof(php_ort_core_api_v1)) {
-        return false;
-    }
     if (api->abi_version != PHP_ORT_CORE_ABI_VERSION) {
         return false;
     }
-    return api->session_from_zval != nullptr &&
-           api->tensor_from_buffer != nullptr &&
-           api->session_run != nullptr &&
-           api->tensor_shape != nullptr &&
-           api->tensor_dtype != nullptr &&
-           api->tensor_bytes != nullptr &&
-           api->tensor_release != nullptr &&
-           api->outputs_release != nullptr &&
-           api->err_release != nullptr;
+    /* The last field this extension calls in declaration order.  The core must
+     * cover at least through it; a newer core that appends optional pointers
+     * after this grows `struct_size` further and still passes.  An older core
+     * that lacks a required field has a smaller struct_size and is rejected. */
+    const size_t requiredTail =
+        offsetof(php_ort_core_api_v1, session_run) + sizeof(api->session_run);
+    if (api->struct_size < requiredTail) {
+        return false;
+    }
+    return requiredField(api, offsetof(php_ort_core_api_v1, session_from_zval),
+                         api->session_from_zval) &&
+           requiredField(api, offsetof(php_ort_core_api_v1, tensor_shape),
+                         api->tensor_shape) &&
+           requiredField(api, offsetof(php_ort_core_api_v1, tensor_dtype),
+                         api->tensor_dtype) &&
+           requiredField(api, offsetof(php_ort_core_api_v1, tensor_bytes),
+                         api->tensor_bytes) &&
+           requiredField(api, offsetof(php_ort_core_api_v1, tensor_release),
+                         api->tensor_release) &&
+           requiredField(api, offsetof(php_ort_core_api_v1, outputs_release),
+                         api->outputs_release) &&
+           requiredField(api, offsetof(php_ort_core_api_v1, err_release),
+                         api->err_release) &&
+           requiredField(api, offsetof(php_ort_core_api_v1, tensor_from_buffer),
+                         api->tensor_from_buffer) &&
+           requiredField(api, offsetof(php_ort_core_api_v1, session_run),
+                         api->session_run);
+}
+
+/* Read one output through the three accessors, each with its own error
+ * variable.  The output is marked valid only when shape, dtype and bytes all
+ * read back; any failure leaves it invalid and records the first error. */
+bool readCoreOutput(const php_ort_core_api_v1 *api, php_ort_tensor_t tensor,
+                    CoreOutput &out, std::string &error) {
+    char *shapeErr = nullptr;
+    size_t rank = 0;
+    const int64_t *shape = api->tensor_shape(tensor, &rank, &shapeErr);
+    if (shapeErr != nullptr) {
+        error = shapeErr;
+        api->err_release(shapeErr);
+        return false;
+    }
+    if (shape == nullptr || rank == 0) {
+        error = "output tensor shape unavailable";
+        return false;
+    }
+
+    char *dtypeErr = nullptr;
+    const int32_t dtype = api->tensor_dtype(tensor, &dtypeErr);
+    if (dtypeErr != nullptr) {
+        error = dtypeErr;
+        api->err_release(dtypeErr);
+        return false;
+    }
+
+    char *bytesErr = nullptr;
+    size_t byteCount = 0;
+    const void *bytes = api->tensor_bytes(tensor, &byteCount, &bytesErr);
+    if (bytesErr != nullptr) {
+        error = bytesErr;
+        api->err_release(bytesErr);
+        return false;
+    }
+    if (bytes == nullptr) {
+        error = "output tensor bytes unavailable";
+        return false;
+    }
+
+    out.dtype = dtype;
+    out.shape.assign(shape, shape + rank);
+    out.bytes.assign(static_cast<const uint8_t *>(bytes),
+                     static_cast<const uint8_t *>(bytes) + byteCount);
+    out.valid = true;
+    return true;
 }
 
 void ensureResolved() {
@@ -128,7 +200,6 @@ CoreChainResult runOnBuffer(zval *sessionZ, const void *data, size_t dataSize,
     size_t outputCount = 0;
     char *err = nullptr;
     int rc = PHP_ORT_OK;
-    bool allReadable = false;
 
     session = api->session_from_zval(sessionZ, &err);
     if (err != nullptr) {
@@ -136,65 +207,47 @@ CoreChainResult runOnBuffer(zval *sessionZ, const void *data, size_t dataSize,
         api->err_release(err);
         err = nullptr;
     }
-    if (session == nullptr) {
-        goto chain_done;
-    }
-    res.sessionResolved = true;
+    if (session != nullptr) {
+        res.sessionResolved = true;
 
-    rc = api->tensor_from_buffer(data, dataSize, shape, rank, options,
-                                 &input, &err);
-    if (err != nullptr) {
-        res.error = err;
-        api->err_release(err);
-        err = nullptr;
-    }
-    if (rc != PHP_ORT_OK || input == nullptr) {
-        goto chain_done;
-    }
-    res.inputBuilt = true;
-
-    rc = api->session_run(session, &input, 1, &outputs, &outputCount, &err);
-    if (err != nullptr) {
-        res.error = err;
-        api->err_release(err);
-        err = nullptr;
-    }
-    if (rc != PHP_ORT_OK) {
-        goto chain_done;
-    }
-    res.runOk = true;
-
-    res.outputs.reserve(outputCount);
-    allReadable = true;
-    for (size_t i = 0; i < outputCount; ++i) {
-        char *oerr = nullptr;
-        size_t outRank = 0;
-        const int64_t *outShape =
-            api->tensor_shape(outputs[i], &outRank, &oerr);
-        int32_t dtype = api->tensor_dtype(outputs[i], &oerr);
-        size_t byteCount = 0;
-        const void *bytes = api->tensor_bytes(outputs[i], &byteCount, &oerr);
-        if (oerr != nullptr) {
-            res.error = oerr;
-            api->err_release(oerr);
+        rc = api->tensor_from_buffer(data, dataSize, shape, rank, options,
+                                     &input, &err);
+        if (err != nullptr) {
+            res.error = err;
+            api->err_release(err);
+            err = nullptr;
         }
+        if (rc == PHP_ORT_OK && input != nullptr) {
+            res.inputBuilt = true;
 
-        CoreOutput output;
-        output.dtype = dtype;
-        if (outShape != nullptr) {
-            output.shape.assign(outShape, outShape + outRank);
+            rc = api->session_run(session, &input, 1, &outputs, &outputCount,
+                                  &err);
+            if (err != nullptr) {
+                res.error = err;
+                api->err_release(err);
+                err = nullptr;
+            }
+            if (rc == PHP_ORT_OK) {
+                res.runOk = true;
+
+                res.outputs.reserve(outputCount);
+                bool allReadable = true;
+                for (size_t i = 0; i < outputCount; ++i) {
+                    CoreOutput output;
+                    std::string outErr;
+                    if (!readCoreOutput(api, outputs[i], output, outErr)) {
+                        allReadable = false;
+                        if (res.error.empty() && !outErr.empty()) {
+                            res.error = outErr;
+                        }
+                    }
+                    res.outputs.push_back(std::move(output));
+                }
+                res.bytesOk = allReadable && outputCount > 0;
+            }
         }
-        if (bytes != nullptr && byteCount > 0) {
-            output.bytes.assign(static_cast<const uint8_t *>(bytes),
-                                static_cast<const uint8_t *>(bytes) + byteCount);
-        } else {
-            allReadable = false;
-        }
-        res.outputs.push_back(std::move(output));
     }
-    res.bytesOk = allReadable;
 
-chain_done:
     if (outputs != nullptr) {
         api->outputs_release(outputs, outputCount);
     }

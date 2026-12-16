@@ -30,8 +30,10 @@ enum class CoreTier : int {
     GlobalDlsym = 2   /* RTLD_DEFAULT fallback */
 };
 
-/* One decoded output tensor, copied out of the borrowed ABI bytes pointer. */
+/* One decoded output tensor, copied out of the borrowed ABI bytes pointer.
+ * `valid` is true only when shape, dtype and bytes all read back successfully. */
 struct CoreOutput {
+    bool valid = false;
     int32_t dtype = PHP_ORT_TENSOR_UNDEFINED;
     std::vector<int64_t> shape;
     std::vector<uint8_t> bytes;

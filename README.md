@@ -55,6 +55,18 @@ The core public header is taken from the sibling core checkout
 include tree. Install the built `modules/ort_vision.so` into the `extension_dir`
 of the matching PHP build and load it after the core extension.
 
+## Testing
+
+```sh
+bash tests/run-tests.sh          # PHPT suite (core ABI + YOLO model gate)
+bash tests/run-sanitizers.sh      # native ASan/UBSan decode + resize stress
+```
+
+The sanitizer runner links the Zend-free decoder and resampler directly (no PHP
+module loaded) and repeats corrupt JPEG/PNG inputs through the library longjmp
+error path. On macOS only ASan/UBSan are available; the leak gate runs on Linux
+ASan+LSan.
+
 ## Preprocessing compatibility
 
 The letterbox step keeps the source aspect ratio, centres the padding and maps

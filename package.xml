@@ -75,6 +75,8 @@
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
    <file name="tests/run-tests.sh" role="test"/>
+   <file name="tests/run-sanitizers.sh" role="test"/>
+   <file name="tests/native_decode_stress.cpp" role="test"/>
    <file name="tests/fixtures/cmyk.jpg" role="test"/>
    <file name="tests/fixtures/exif-orientation.jpg" role="test"/>
    <file name="tests/fixtures/exif-orientation.png" role="test"/>

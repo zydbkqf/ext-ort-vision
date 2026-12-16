@@ -74,22 +74,54 @@ void resizeRgbBuffer(const ImageBuffer &img, int32_t dstW, int32_t dstH,
     buildAxisTab(sw, dstW, true, xtab);
     buildAxisTab(sh, dstH, false, ytab);
 
-    /* Horizontal pass: uchar -> int intermediate, source height kept. */
-    std::vector<int32_t> hbuf(static_cast<size_t>(sh) * dstW * cn);
-    for (int32_t y = 0; y < sh; ++y) {
-        const uint8_t *S = img.pixelAt(0, y);
-        int32_t *D = hbuf.data() + static_cast<size_t>(y) * dstW * cn;
+    /*
+     * Rolling two-row cache of the horizontally resized source rows.  The
+     * vertical combine for one target row only touches source rows r0 and r1,
+     * and the vertical source index is non-decreasing, so a full
+     * sh*dstW*cn intermediate is unnecessary; two row slots bound the memory
+     * instead of scaling with the source height.
+     */
+    const size_t rowElems = static_cast<size_t>(dstW) * cn;
+    if (rowElems > std::numeric_limits<size_t>::max() / sizeof(int32_t)) {
+        throw DecodeError("resize: intermediate row overflows");
+    }
+    std::vector<int32_t> rowA(rowElems), rowB(rowElems);
+    int32_t idxA = -1, idxB = -1;
+
+    auto horizontalRow = [&](int32_t s, int32_t *dst) {
+        const uint8_t *S = img.pixelAt(0, s);
         for (int32_t dx = 0; dx < dstW; ++dx) {
             const ResizeTab &t = xtab[dx];
             const int32_t s0 = t.ofs;
             const int32_t s1 = std::min(s0 + 1, sw - 1);
             for (int c = 0; c < cn; ++c) {
-                D[dx * cn + c] =
+                dst[dx * cn + c] =
                     static_cast<int32_t>(S[s0 * cn + c]) * t.w0 +
                     static_cast<int32_t>(S[s1 * cn + c]) * t.w1;
             }
         }
-    }
+    };
+
+    auto cachedRow = [&](int32_t s) -> const int32_t * {
+        if (s == idxA) return rowA.data();
+        if (s == idxB) return rowB.data();
+        int32_t *dst;
+        if (idxA == -1) {
+            dst = rowA.data();
+            idxA = s;
+        } else if (idxB == -1) {
+            dst = rowB.data();
+            idxB = s;
+        } else if (idxA < idxB) {
+            dst = rowA.data();
+            idxA = s;
+        } else {
+            dst = rowB.data();
+            idxB = s;
+        }
+        horizontalRow(s, dst);
+        return dst;
+    };
 
     out.channels = cn;
     out.rowStride = static_cast<size_t>(dstW) * cn;
@@ -102,8 +134,8 @@ void resizeRgbBuffer(const ImageBuffer &img, int32_t dstW, int32_t dstH,
         const ResizeTab &t = ytab[dy];
         const int32_t r0 = std::clamp(t.ofs, 0, sh - 1);
         const int32_t r1 = std::clamp(t.ofs + 1, 0, sh - 1);
-        const int32_t *S0 = hbuf.data() + static_cast<size_t>(r0) * dstW * cn;
-        const int32_t *S1 = hbuf.data() + static_cast<size_t>(r1) * dstW * cn;
+        const int32_t *S0 = cachedRow(r0);
+        const int32_t *S1 = cachedRow(r1);
         uint8_t *D = out.pixelAt(0, dy);
         for (int x = 0; x < dstW * cn; ++x) {
             int32_t v =

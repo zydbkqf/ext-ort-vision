@@ -71,6 +71,9 @@ case $host_os in
     ;;
 esac
 
+dnl Export the accumulated shared-module library line so it reaches the link.
+PHP_SUBST([ORT_VISION_SHARED_LIBADD])
+
 PHP_NEW_EXTENSION([ort_vision],
   [src/vision.cpp src/image_buffer.cpp src/decoder.cpp src/jpeg_decoder.cpp src/png_decoder.cpp src/exif_orientation.cpp src/gd_adapter.cpp src/core_bridge.cpp src/preprocess.cpp src/detection.cpp],
   [$ext_shared],,

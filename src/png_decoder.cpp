@@ -14,106 +14,100 @@ namespace ortv {
 
 namespace {
 
-struct PngReader {
+/*
+ * Heap-allocated, POD-only session.  Every value the libpng error path touches
+ * lives here, so the longjmp target only reaches POD memory: between setjmp and
+ * a libpng call that may longjmp there is no nontrivial C++ automatic object.
+ * The outer guard releases the read/info structs on a normal C++ unwind; the
+ * setjmp branch releases them explicitly on a longjmp.
+ */
+struct PngSession {
+    png_structp png;
+    png_infop info;
+    jmp_buf jump;
+    char message[512];
+    png_bytep row;
+    bool created;
     const uint8_t *data;
     size_t remaining;
 };
 
-/*
- * POD-only longjmp context: the fixed error buffer and the malloc'd scanline
- * row are released on the error path before libpng longjmps, so no
- * std::string / std::vector destructor is skipped across the jump.
- */
-struct PngError {
-    char message[512];
-    png_bytep row;
-};
-
 void pngErrorFn(png_structrp png, png_const_charp message) {
-    auto *perr = static_cast<PngError *>(png_get_error_ptr(png));
-    std::strncpy(perr->message, message, sizeof(perr->message) - 1);
-    perr->message[sizeof(perr->message) - 1] = '\0';
-    if (perr->row != nullptr) {
-        std::free(perr->row);
-        perr->row = nullptr;
+    auto *sess = static_cast<PngSession *>(png_get_error_ptr(png));
+    std::strncpy(sess->message, message, sizeof(sess->message) - 1);
+    sess->message[sizeof(sess->message) - 1] = '\0';
+    if (sess->row != nullptr) {
+        std::free(sess->row);
+        sess->row = nullptr;
     }
-    longjmp(png_jmpbuf(png), 1);
+    longjmp(sess->jump, 1);
 }
 
 void pngReadFn(png_structrp png, png_bytep out, png_size_t count) {
-    auto *reader = static_cast<PngReader *>(png_get_io_ptr(png));
-    if (count > reader->remaining) {
+    auto *sess = static_cast<PngSession *>(png_get_io_ptr(png));
+    if (count > sess->remaining) {
         png_error(png, "truncated PNG data");
     }
-    std::memcpy(out, reader->data, count);
-    reader->data += count;
-    reader->remaining -= count;
+    std::memcpy(out, sess->data, count);
+    sess->data += count;
+    sess->remaining -= count;
 }
 
 /*
- * C++ exception cleanup only.  Armed after both libpng structs exist; the
- * destructor releases them on a normal C++ unwind.  A libpng longjmp jumps
- * over this destructor, and the setjmp handler destroys the structs itself.
+ * POD-only locals.  All mutable decoder state lives in `sess`; references to
+ * `out`/`limits` are borrowed and not owned here.  Returns 0 on success,
+ * nonzero on a libpng failure (message filled in `sess`).
  */
-struct PngReadGuard {
-    png_structpp png;
-    png_infopp info;
-    bool armed;
-
-    ~PngReadGuard() {
-        if (armed) {
-            png_destroy_read_struct(png, info, nullptr);
-        }
-    }
-
-    PngReadGuard(const PngReadGuard &) = delete;
-    PngReadGuard &operator=(const PngReadGuard &) = delete;
-};
-
-}  // namespace
-
-void decodePng(const uint8_t *bytes, size_t length,
-               const DecodeLimits &limits, ImageBuffer &out) {
-    png_structp png = png_create_read_struct(
+int pngSessionRun(PngSession *sess, const DecodeLimits &limits, ImageBuffer &out,
+                  int &orientation) {
+    sess->png = png_create_read_struct(
         PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
-    if (png == nullptr) {
-        throw DecodeError("png: could not allocate read struct");
+    if (sess->png == nullptr) {
+        std::strncpy(sess->message, "png: could not allocate read struct",
+                     sizeof(sess->message) - 1);
+        sess->message[sizeof(sess->message) - 1] = '\0';
+        return 2;
     }
-    png_infop info = png_create_info_struct(png);
-    if (info == nullptr) {
-        png_destroy_read_struct(&png, nullptr, nullptr);
-        throw DecodeError("png: could not allocate info struct");
+    png_set_error_fn(sess->png, sess, pngErrorFn, nullptr);
+
+    if (setjmp(sess->jump)) {
+        if (sess->created) {
+            png_destroy_read_struct(&sess->png, &sess->info, nullptr);
+            sess->created = false;
+        }
+        return 1;
     }
 
-    PngReader reader{bytes, length};
-    PngError perr;
-    perr.row = nullptr;
-    png_set_error_fn(png, &perr, pngErrorFn, nullptr);
-
-    if (setjmp(png_jmpbuf(png))) {
-        png_destroy_read_struct(&png, &info, nullptr);
-        throw DecodeError("PNG decode failed: " + std::string(perr.message));
+    sess->info = png_create_info_struct(sess->png);
+    if (sess->info == nullptr) {
+        png_destroy_read_struct(&sess->png, nullptr, nullptr);
+        sess->png = nullptr;
+        std::strncpy(sess->message, "png: could not allocate info struct",
+                     sizeof(sess->message) - 1);
+        sess->message[sizeof(sess->message) - 1] = '\0';
+        return 2;
     }
-    PngReadGuard guard{&png, &info, true};
+    sess->created = true;
 
-    png_set_read_fn(png, &reader, pngReadFn);
+    png_set_read_fn(sess->png, sess, pngReadFn);
 
     /* Palette -> RGB, gray -> RGB, tRNS -> alpha; keep only the high 8 bits
      * of 16-bit samples (v1 truncation, see design §6.2). */
-    png_set_expand(png);
-    png_set_palette_to_rgb(png);
-    png_set_gray_to_rgb(png);
-    png_set_tRNS_to_alpha(png);
-    png_set_strip_16(png);
+    png_set_expand(sess->png);
+    png_set_palette_to_rgb(sess->png);
+    png_set_gray_to_rgb(sess->png);
+    png_set_tRNS_to_alpha(sess->png);
+    png_set_strip_16(sess->png);
 
-    png_read_info(png, info);
+    png_read_info(sess->png, sess->info);
 
     /* The eXIf chunk carries a raw TIFF blob; read the Orientation tag like
      * the JPEG APP1 path, then apply the transform after the rows are decoded. */
-    int orientation = 1;
+    orientation = 1;
     png_uint_32 exifNum = 0;
     png_bytep exifData = nullptr;
-    if ((png_get_eXIf_1(png, info, &exifNum, &exifData) & PNG_INFO_eXIf) &&
+    if ((png_get_eXIf_1(sess->png, sess->info, &exifNum, &exifData) &
+         PNG_INFO_eXIf) &&
         exifData != nullptr) {
         const int parsed = parseTiffOrientation(exifData, exifNum);
         if (parsed != 0) {
@@ -121,22 +115,24 @@ void decodePng(const uint8_t *bytes, size_t length,
         }
     }
 
-    const int32_t width = static_cast<int32_t>(png_get_image_width(png, info));
-    const int32_t height = static_cast<int32_t>(png_get_image_height(png, info));
+    const int32_t width = static_cast<int32_t>(
+        png_get_image_width(sess->png, sess->info));
+    const int32_t height = static_cast<int32_t>(
+        png_get_image_height(sess->png, sess->info));
 
     /* Adam7 interlace needs a per-pass row read; the single-pass loop below
      * cannot reconstruct it, so reject it explicitly instead of producing
      * wrong pixels. */
-    if (png_get_interlace_type(png, info) != PNG_INTERLACE_NONE) {
+    if (png_get_interlace_type(sess->png, sess->info) != PNG_INTERLACE_NONE) {
         throw DecodeError("interlaced PNG is not supported by v1");
     }
 
     /* Recompute the post-transform layout and validate it against what the
      * row reader assumes: 8-bit, RGB or RGBA, one row per width*channels. */
-    png_read_update_info(png, info);
-    const int bitDepth = png_get_bit_depth(png, info);
-    const int channels = png_get_channels(png, info);
-    const png_size_t rowbytes = png_get_rowbytes(png, info);
+    png_read_update_info(sess->png, sess->info);
+    const int bitDepth = png_get_bit_depth(sess->png, sess->info);
+    const int channels = png_get_channels(sess->png, sess->info);
+    const png_size_t rowbytes = png_get_rowbytes(sess->png, sess->info);
 
     if (bitDepth != 8) {
         throw DecodeError("PNG bit depth must expand to 8-bit; got " +
@@ -154,18 +150,18 @@ void decodePng(const uint8_t *bytes, size_t length,
 
     out.allocate(width, height, limits, "PNG");
 
-    perr.row = static_cast<png_bytep>(
+    sess->row = static_cast<png_bytep>(
         std::malloc(expectedRow * sizeof(png_byte)));
-    if (perr.row == nullptr) {
+    if (sess->row == nullptr) {
         throw DecodeError("out of memory allocating PNG scanline");
     }
-    png_bytep rowPointer = perr.row;
+    png_bytep rowPointer = sess->row;
 
     for (int32_t y = 0; y < height; ++y) {
-        png_read_rows(png, &rowPointer, nullptr, 1);
+        png_read_rows(sess->png, &rowPointer, nullptr, 1);
         uint8_t *dst = out.pixelAt(0, y);
         for (int32_t x = 0; x < width; ++x) {
-            const uint8_t *src = perr.row + static_cast<size_t>(x) * channels;
+            const uint8_t *src = sess->row + static_cast<size_t>(x) * channels;
             dst[0] = src[0];
             dst[1] = src[1];
             dst[2] = src[2];
@@ -176,10 +172,51 @@ void decodePng(const uint8_t *bytes, size_t length,
         }
     }
 
-    std::free(perr.row);
-    perr.row = nullptr;
-    png_read_end(png, info);
+    std::free(sess->row);
+    sess->row = nullptr;
+    png_read_end(sess->png, sess->info);
+    return 0;
+}
 
+/* Releases the read/info structs on a normal C++ unwind; a longjmp path already
+ * destroyed them and cleared `created`, so there is no double release. */
+struct PngSessionGuard {
+    PngSession *sess;
+
+    ~PngSessionGuard() {
+        if (sess != nullptr) {
+            if (sess->created) {
+                png_destroy_read_struct(&sess->png, &sess->info, nullptr);
+            }
+            delete sess;
+        }
+    }
+
+    PngSessionGuard(const PngSessionGuard &) = delete;
+    PngSessionGuard &operator=(const PngSessionGuard &) = delete;
+};
+
+}  // namespace
+
+void decodePng(const uint8_t *bytes, size_t length,
+               const DecodeLimits &limits, ImageBuffer &out) {
+    auto *sess = new PngSession();
+    sess->png = nullptr;
+    sess->info = nullptr;
+    sess->row = nullptr;
+    sess->created = false;
+    sess->data = bytes;
+    sess->remaining = length;
+    PngSessionGuard guard{sess};
+
+    int orientation = 1;
+    const int rc = pngSessionRun(sess, limits, out, orientation);
+    if (rc != 0) {
+        throw DecodeError("PNG decode failed: " + std::string(sess->message));
+    }
+
+    png_destroy_read_struct(&sess->png, &sess->info, nullptr);
+    sess->created = false;
     applyOrientation(out, orientation);
 }
 

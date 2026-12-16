@@ -15,89 +15,70 @@ namespace ortv {
 namespace {
 
 /*
- * Everything the libjpeg longjmp can reach must stay POD: the error buffer and
- * the malloc'd scanline row live in this struct so the error_exit path can
- * release them before control jumps back.  No std::string / std::vector
- * object is created between setjmp and a libjpeg call that may longjmp.
+ * Heap-allocated, POD-only session.  Every value the libjpeg error_exit path
+ * touches lives here, so the longjmp target only reaches POD memory: between
+ * setjmp and a libjpeg call that may longjmp there is no nontrivial C++
+ * automatic object.  The outer guard releases the decompressor on a normal
+ * C++ unwind; the setjmp branch releases it explicitly on a longjmp.
  */
-struct JpegError {
-    jpeg_error_mgr pub;
+struct JpegSession {
+    jpeg_decompress_struct cinfo;
+    jpeg_error_mgr err;
     jmp_buf jump;
     char message[JMSG_LENGTH_MAX];
     JSAMPLE *row;
+    bool created;
 };
 
 void jpegErrorExit(j_common_ptr cinfo) {
-    auto *err = reinterpret_cast<JpegError *>(cinfo->err);
-    (*err->pub.format_message)(cinfo, err->message);
-    if (err->row != nullptr) {
-        std::free(err->row);
-        err->row = nullptr;
+    auto *sess = static_cast<JpegSession *>(cinfo->client_data);
+    (*sess->err.format_message)(cinfo, sess->message);
+    if (sess->row != nullptr) {
+        std::free(sess->row);
+        sess->row = nullptr;
     }
-    longjmp(err->jump, 1);
+    longjmp(sess->jump, 1);
 }
 
 /*
- * C++ exception cleanup only.  The guard is armed after the decompressor has
- * been created; its destructor releases it on a normal C++ unwind.  A libjpeg
- * longjmp does not run this destructor (it jumps over it), and the setjmp
- * handler destroys the decompressor itself when `created` is set.
+ * POD-only locals.  All mutable decoder state lives in `sess`; references to
+ * `out`/`limits` are borrowed and not owned here.  Returns 0 on success,
+ * nonzero on a libjpeg failure (message filled in `sess`).
  */
-struct JpegDecompressGuard {
-    jpeg_decompress_struct *cinfo;
-    bool armed;
+int jpegSessionRun(JpegSession *sess, const uint8_t *bytes, size_t length,
+                   const DecodeLimits &limits, ImageBuffer &out,
+                   int &orientation) {
+    sess->cinfo.err = jpeg_std_error(&sess->err);
+    sess->err.error_exit = jpegErrorExit;
+    sess->cinfo.client_data = sess;
 
-    ~JpegDecompressGuard() {
-        if (armed) {
-            jpeg_destroy_decompress(cinfo);
+    if (setjmp(sess->jump)) {
+        if (sess->created) {
+            jpeg_destroy_decompress(&sess->cinfo);
+            sess->created = false;
         }
+        return 1;
     }
 
-    JpegDecompressGuard(const JpegDecompressGuard &) = delete;
-    JpegDecompressGuard &operator=(const JpegDecompressGuard &) = delete;
-};
-
-}  // namespace
-
-void decodeJpeg(const uint8_t *bytes, size_t length,
-                const DecodeLimits &limits, ImageBuffer &out) {
-    jpeg_decompress_struct cinfo;
-    JpegError jerr;
-    jerr.row = nullptr;
-    bool created = false;
-    cinfo.err = jpeg_std_error(&jerr.pub);
-    jerr.pub.error_exit = jpegErrorExit;
-
-    /* Establish the jump target before create_decompress: initialisation itself
-     * can report an error through error_exit, at which point there is no valid
-     * cinfo to destroy. */
-    if (setjmp(jerr.jump)) {
-        if (created) {
-            jpeg_destroy_decompress(&cinfo);
-        }
-        throw DecodeError("JPEG decode failed: " + std::string(jerr.message));
-    }
-
-    jpeg_create_decompress(&cinfo);
-    created = true;
-    JpegDecompressGuard guard{&cinfo, true};
+    jpeg_create_decompress(&sess->cinfo);
+    sess->created = true;
 
     /* Keep the APP1 (EXIF) segment so the orientation tag can be read. */
-    jpeg_save_markers(&cinfo, JPEG_APP0 + 1, 0xFFFF);
-    jpeg_mem_src(&cinfo, bytes, static_cast<unsigned long>(length));
+    jpeg_save_markers(&sess->cinfo, JPEG_APP0 + 1, 0xFFFF);
+    jpeg_mem_src(&sess->cinfo, bytes, static_cast<unsigned long>(length));
 
-    if (jpeg_read_header(&cinfo, TRUE) != JPEG_HEADER_OK) {
+    if (jpeg_read_header(&sess->cinfo, TRUE) != JPEG_HEADER_OK) {
         throw DecodeError("not a valid JPEG header");
     }
 
-    if (cinfo.jpeg_color_space == JCS_CMYK ||
-        cinfo.jpeg_color_space == JCS_YCCK) {
+    if (sess->cinfo.jpeg_color_space == JCS_CMYK ||
+        sess->cinfo.jpeg_color_space == JCS_YCCK) {
         throw DecodeError("CMYK / YCCK JPEG is not supported by v1");
     }
 
-    int orientation = 1;
-    for (jpeg_marker_struct *marker = cinfo.marker_list; marker != nullptr;
-         marker = marker->next) {
+    orientation = 1;
+    for (jpeg_marker_struct *marker = sess->cinfo.marker_list;
+         marker != nullptr; marker = marker->next) {
         if (marker->marker == JPEG_APP0 + 1) {
             orientation = parseExifOrientation(marker->data, marker->data_length);
             if (orientation != 0) {
@@ -109,44 +90,81 @@ void decodeJpeg(const uint8_t *bytes, size_t length,
         orientation = 1;
     }
 
-    const bool gray = (cinfo.jpeg_color_space == JCS_GRAYSCALE);
-    cinfo.out_color_space = gray ? JCS_GRAYSCALE : JCS_RGB;
+    const bool gray = (sess->cinfo.jpeg_color_space == JCS_GRAYSCALE);
+    sess->cinfo.out_color_space = gray ? JCS_GRAYSCALE : JCS_RGB;
 
-    jpeg_start_decompress(&cinfo);
+    jpeg_start_decompress(&sess->cinfo);
 
-    const int32_t width = static_cast<int32_t>(cinfo.output_width);
-    const int32_t height = static_cast<int32_t>(cinfo.output_height);
+    const int32_t width = static_cast<int32_t>(sess->cinfo.output_width);
+    const int32_t height = static_cast<int32_t>(sess->cinfo.output_height);
     out.allocate(width, height, limits, "JPEG");
 
     const int srcChannels = gray ? 1 : 3;
-    jerr.row = static_cast<JSAMPLE *>(
+    sess->row = static_cast<JSAMPLE *>(
         std::malloc(static_cast<size_t>(width) * srcChannels * sizeof(JSAMPLE)));
-    if (jerr.row == nullptr) {
+    if (sess->row == nullptr) {
         throw DecodeError("out of memory allocating JPEG scanline");
     }
-    JSAMPROW rowPointer = jerr.row;
+    JSAMPROW rowPointer = sess->row;
 
-    while (cinfo.output_scanline < cinfo.output_height) {
-        const int32_t y = static_cast<int32_t>(cinfo.output_scanline);
-        jpeg_read_scanlines(&cinfo, &rowPointer, 1);
+    while (sess->cinfo.output_scanline < sess->cinfo.output_height) {
+        const int32_t y = static_cast<int32_t>(sess->cinfo.output_scanline);
+        jpeg_read_scanlines(&sess->cinfo, &rowPointer, 1);
         uint8_t *dst = out.pixelAt(0, y);
         for (int32_t x = 0; x < width; ++x) {
             if (gray) {
-                const uint8_t v = static_cast<uint8_t>(jerr.row[x]);
+                const uint8_t v = static_cast<uint8_t>(sess->row[x]);
                 dst[0] = dst[1] = dst[2] = v;
             } else {
-                dst[0] = static_cast<uint8_t>(jerr.row[3 * x]);
-                dst[1] = static_cast<uint8_t>(jerr.row[3 * x + 1]);
-                dst[2] = static_cast<uint8_t>(jerr.row[3 * x + 2]);
+                dst[0] = static_cast<uint8_t>(sess->row[3 * x]);
+                dst[1] = static_cast<uint8_t>(sess->row[3 * x + 1]);
+                dst[2] = static_cast<uint8_t>(sess->row[3 * x + 2]);
             }
             dst += 3;
         }
     }
 
-    std::free(jerr.row);
-    jerr.row = nullptr;
-    jpeg_finish_decompress(&cinfo);
+    std::free(sess->row);
+    sess->row = nullptr;
+    jpeg_finish_decompress(&sess->cinfo);
+    return 0;
+}
 
+/* Releases the decompressor on a normal C++ unwind; a longjmp path already
+ * destroyed it and cleared `created`, so there is no double release. */
+struct JpegSessionGuard {
+    JpegSession *sess;
+
+    ~JpegSessionGuard() {
+        if (sess != nullptr) {
+            if (sess->created) {
+                jpeg_destroy_decompress(&sess->cinfo);
+            }
+            delete sess;
+        }
+    }
+
+    JpegSessionGuard(const JpegSessionGuard &) = delete;
+    JpegSessionGuard &operator=(const JpegSessionGuard &) = delete;
+};
+
+}  // namespace
+
+void decodeJpeg(const uint8_t *bytes, size_t length,
+                const DecodeLimits &limits, ImageBuffer &out) {
+    auto *sess = new JpegSession();
+    sess->row = nullptr;
+    sess->created = false;
+    JpegSessionGuard guard{sess};
+
+    int orientation = 1;
+    const int rc = jpegSessionRun(sess, bytes, length, limits, out, orientation);
+    if (rc != 0) {
+        throw DecodeError("JPEG decode failed: " + std::string(sess->message));
+    }
+
+    jpeg_destroy_decompress(&sess->cinfo);
+    sess->created = false;
     applyOrientation(out, orientation);
 }
 

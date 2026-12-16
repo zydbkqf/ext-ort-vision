@@ -29,7 +29,7 @@
         "ext-onnxruntime": "*"
     },
     "replace": {
-        "ext-ort-vision": "*"
+        "ext-ort_vision": "*"
     },
     "php-ext": {
         "extension-name": "ort_vision",

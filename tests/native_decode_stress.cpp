@@ -74,7 +74,10 @@ void corruptRound(int i) {
     for (int k = 0; k < 64; ++k) {
         jpeg.push_back(static_cast<uint8_t>(k + i));
     }
-    ortv::decodeImage(jpeg.data(), jpeg.size(), limits, out, error);
+    if (ortv::decodeImage(jpeg.data(), jpeg.size(), limits, out, error)) {
+        std::fprintf(stderr, "corrupt JPEG unexpectedly decoded (round %d)\n", i);
+        std::abort();
+    }
 
     // Corrupt PNG: signature + IHDR 4x4 but garbage IDAT; forces libpng longjmp.
     std::vector<uint8_t> png = {
@@ -86,7 +89,10 @@ void corruptRound(int i) {
     for (int k = 0; k < 32; ++k) {
         png.push_back(static_cast<uint8_t>(k ^ i));
     }
-    ortv::decodeImage(png.data(), png.size(), limits, out, error);
+    if (ortv::decodeImage(png.data(), png.size(), limits, out, error)) {
+        std::fprintf(stderr, "corrupt PNG unexpectedly decoded (round %d)\n", i);
+        std::abort();
+    }
 }
 
 }  // namespace

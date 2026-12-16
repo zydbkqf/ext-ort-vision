@@ -53,10 +53,16 @@ int jpegSessionRun(JpegSession *sess, const uint8_t *bytes, size_t length,
     sess->cinfo.client_data = sess;
 
     if (setjmp(sess->jump)) {
-        if (sess->created) {
-            jpeg_destroy_decompress(&sess->cinfo);
-            sess->created = false;
-        }
+        /*
+         * jpeg-turbo guards a not-yet-live memory manager (`mem == NULL`, set
+         * before jinit_memory_mgr) and zero-inits its pool lists before any
+         * allocation, so destroying a partially created decompressor is safe
+         * and reclaims the pools allocated before the create failure.  Do not
+         * gate this on `created`: a failure inside jpeg_create_decompress must
+         * still be torn down.
+         */
+        jpeg_destroy_decompress(&sess->cinfo);
+        sess->created = false;
         return 1;
     }
 

@@ -82,3 +82,34 @@ jobs:
 
       - name: Run PHPT suite (core ABI + YOLO model gate)
         run: bash tests/run-tests.sh
+
+  sanitizer:
+    name: sanitizer ${{ matrix.os }} (ASan/UBSan${{ matrix.lsan }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            lsan: "/LSan"
+          - os: macos-15
+            lsan: ""
+
+    steps:
+      - name: Checkout vision extension
+        uses: actions/checkout@v4
+
+      - name: Install Linux decode libraries and toolchain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev clang
+
+      - name: Install macOS decode libraries
+        if: runner.os == 'macOS'
+        run: brew install jpeg-turbo libpng pkg-config
+
+      - name: Native decode and resize sanitizers
+        run: bash tests/run-sanitizers.sh

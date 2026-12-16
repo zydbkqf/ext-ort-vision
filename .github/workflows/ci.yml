@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            pkg-config libjpeg62-turbo-dev libpng-dev zlib1g-dev
+            pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev
 
       - name: Install macOS decode libraries
         if: runner.os == 'macOS'

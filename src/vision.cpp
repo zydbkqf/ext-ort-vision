@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +35,9 @@ zend_class_entry *decode_exception_ce = nullptr;
 zend_object_handlers image_handlers;
 zend_object_handlers detection_handlers;
 zend_object_handlers result_handlers;
+
+static void throwDecodeError(const std::string &message);
+static void convertCppException();
 
 ortv::zend::ImageObject *imageObjectFromZendObject(zend_object *object) {
     return reinterpret_cast<ortv::zend::ImageObject *>(
@@ -76,15 +80,21 @@ zend_object *imageCloneObject(zend_object *object) {
     auto *target = imageObjectFromZendObject(clone);
 
     if (source->buffer != nullptr) {
-        const ortv::ImageBuffer &src = *source->buffer;
-        auto *copy = new ortv::ImageBuffer();
-        copy->width = src.width;
-        copy->height = src.height;
-        copy->channels = src.channels;
-        copy->rowStride = src.rowStride;
-        copy->data.reset(new uint8_t[src.byteSize()]);
-        std::memcpy(copy->data.get(), src.data.get(), src.byteSize());
-        target->buffer = copy;
+        try {
+            const ortv::ImageBuffer &src = *source->buffer;
+            auto *copy = new ortv::ImageBuffer();
+            copy->width = src.width;
+            copy->height = src.height;
+            copy->channels = src.channels;
+            copy->rowStride = src.rowStride;
+            copy->data.reset(new uint8_t[src.byteSize()]);
+            std::memcpy(copy->data.get(), src.data.get(), src.byteSize());
+            target->buffer = copy;
+        } catch (...) {
+            delete target->buffer;
+            target->buffer = nullptr;
+            convertCppException();
+        }
     }
 
     if (EG(exception) == nullptr) {
@@ -115,7 +125,13 @@ zend_object *detectionCloneObject(zend_object *object) {
     zend_object *clone = detectionCreateObject(object->ce);
     auto *target = detectionObjectFromZendObject(clone);
     if (source->det != nullptr) {
-        target->det = new ortv::Detection(*source->det);
+        try {
+            target->det = new ortv::Detection(*source->det);
+        } catch (...) {
+            delete target->det;
+            target->det = nullptr;
+            convertCppException();
+        }
     }
     if (EG(exception) == nullptr) {
         zend_objects_clone_members(clone, object);
@@ -145,7 +161,13 @@ zend_object *resultCloneObject(zend_object *object) {
     zend_object *clone = resultCreateObject(object->ce);
     auto *target = resultObjectFromZendObject(clone);
     if (source->result != nullptr) {
-        target->result = new ortv::DetectionResult(*source->result);
+        try {
+            target->result = new ortv::DetectionResult(*source->result);
+        } catch (...) {
+            delete target->result;
+            target->result = nullptr;
+            convertCppException();
+        }
     }
     if (EG(exception) == nullptr) {
         zend_objects_clone_members(clone, object);
@@ -173,12 +195,39 @@ static bool decodeIntoImage(zval *result, const uint8_t *data, size_t length,
     if (!ortv::decodeImage(data, length, limits, buffer, error)) {
         return false;
     }
-    self->buffer = new ortv::ImageBuffer(std::move(buffer));
+    try {
+        self->buffer = new ortv::ImageBuffer(std::move(buffer));
+    } catch (const std::exception &e) {
+        error = std::string("image allocation failed: ") + e.what();
+        return false;
+    } catch (...) {
+        error = "image allocation failed";
+        return false;
+    }
     return true;
 }
 
 static void throwDecodeError(const std::string &message) {
     zend_throw_exception(decode_exception_ce, message.c_str(), 0);
+}
+
+/*
+ * Unified C++ -> PHP boundary: rethrow the active C++ exception and map it to a
+ * PHP exception so no bad_alloc / std::exception crosses a Zend method or
+ * object callback.  Call only from a catch(...) handler.
+ */
+static void convertCppException() {
+    try {
+        throw;
+    } catch (const ortv::DecodeError &e) {
+        throwDecodeError(e.what());
+    } catch (const std::bad_alloc &) {
+        zend_throw_error(nullptr, "out of memory");
+    } catch (const std::exception &e) {
+        throwDecodeError(e.what());
+    } catch (...) {
+        throwDecodeError("unknown internal error");
+    }
 }
 
 namespace {
@@ -216,6 +265,43 @@ bool parseShape(zval *zv, std::vector<int64_t> &shape, std::string &error) {
     return true;
 }
 
+/* Verify a [1, channels, anchors] float32 head: rank 3, positive dims, byte
+ * length divisible by sizeof(float) and equal to the shape element product,
+ * with overflow-checked multiplication. */
+bool validateHeadBytes(const std::vector<int64_t> &shape, size_t byteLen,
+                       std::string &error) {
+    if (shape.size() != 3) {
+        error = "head shape must be [1, channels, anchors]";
+        return false;
+    }
+    if (byteLen % sizeof(float) != 0) {
+        error = "head byte size is not a whole number of float32";
+        return false;
+    }
+    size_t elements = 1;
+    for (int64_t dim : shape) {
+        if (dim <= 0) {
+            error = "head shape entries must be positive";
+            return false;
+        }
+        const size_t d = static_cast<size_t>(dim);
+        if (elements > std::numeric_limits<size_t>::max() / d) {
+            error = "head shape overflows";
+            return false;
+        }
+        elements *= d;
+    }
+    if (elements > std::numeric_limits<size_t>::max() / sizeof(float)) {
+        error = "head byte size overflows";
+        return false;
+    }
+    if (elements * sizeof(float) != byteLen) {
+        error = "head byte size does not match shape";
+        return false;
+    }
+    return true;
+}
+
 bool parseDetectorOptions(zval *zv, DetectorOptions &opts, std::string &error) {
     if (zv == nullptr || Z_TYPE_P(zv) == IS_NULL) {
         return true;
@@ -243,6 +329,10 @@ bool parseDetectorOptions(zval *zv, DetectorOptions &opts, std::string &error) {
 
     if (opts.modelW <= 0 || opts.modelH <= 0 || opts.classes <= 0) {
         error = "modelW, modelH and classes must be positive";
+        return false;
+    }
+    if (opts.pad < 0 || opts.pad > 255) {
+        error = "pad must be in 0..255";
         return false;
     }
     return true;
@@ -354,12 +444,13 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromGd) {
     auto *self = imageObjectFromZendObject(Z_OBJ_P(&result));
 
     ortv::DecodeLimits limits;
-    auto *buffer = new ortv::ImageBuffer();
+    ortv::ImageBuffer *buffer = nullptr;
     try {
+        buffer = new ortv::ImageBuffer();
         ortv::decodeFromGd(gd_z, limits, *buffer);
-    } catch (const ortv::DecodeError &e) {
+    } catch (...) {
         delete buffer;
-        throwDecodeError(e.what());
+        convertCppException();
         RETURN_THROWS();
     }
     self->buffer = buffer;
@@ -427,11 +518,11 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, detect) {
         RETURN_THROWS();
     }
 
-    ortv::ModelInput input = ortv::letterboxRgb(
-        *self->buffer, dopts.modelW, dopts.modelH,
-        static_cast<uint8_t>(dopts.pad));
+    try {
+        ortv::ModelInput input = ortv::letterboxRgb(
+            *self->buffer, dopts.modelW, dopts.modelH, dopts.pad);
 
-    BridgeOptions bopts;
+        BridgeOptions bopts;
     bopts.dtype = PHP_ORT_TENSOR_FLOAT;
     bopts.layout = PHP_ORT_LAYOUT_NONE;
     bopts.channels = 3;
@@ -443,20 +534,39 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, detect) {
     ortv::CoreChainResult chain = ortv::runOnBuffer(
         session_z, input.data.data(), byteSize, shape.data(), shape.size(), &abi);
 
-    if (!chain.runOk || chain.outputs.empty()) {
+    if (!chain.runOk || chain.outputs.empty() || !chain.bytesOk) {
         throwDecodeError(chain.error.empty() ? "inference failed" : chain.error);
         RETURN_THROWS();
     }
 
     const ortv::CoreOutput &out = chain.outputs[0];
-    if (out.shape.size() < 3) {
-        throwDecodeError("unexpected output rank");
+    if (!out.valid) {
+        throwDecodeError(chain.error.empty() ? "inference output is unreadable"
+                                              : chain.error);
         RETURN_THROWS();
     }
+    if (out.dtype != PHP_ORT_TENSOR_FLOAT) {
+        throwDecodeError("model output dtype must be float32");
+        RETURN_THROWS();
+    }
+    if (out.shape.empty() || out.shape[0] != 1) {
+        throwDecodeError("model output batch must be 1");
+        RETURN_THROWS();
+    }
+    if (static_cast<int32_t>(out.shape[1]) <= 4) {
+        throwDecodeError("model output channels must be at least 5");
+        RETURN_THROWS();
+    }
+    std::string headErr;
+    if (!validateHeadBytes(out.shape, out.bytes.size(), headErr)) {
+        throwDecodeError(headErr);
+        RETURN_THROWS();
+    }
+
     const size_t anchors = static_cast<size_t>(out.shape[2]);
     const int32_t numClasses = static_cast<int32_t>(out.shape[1]) - 4;
-    if (numClasses <= 0) {
-        throwDecodeError("unexpected output channel count");
+    if (dopts.classes > 0 && dopts.classes != numClasses) {
+        throwDecodeError("model output class count does not match expected classes");
         RETURN_THROWS();
     }
 
@@ -468,6 +578,10 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, detect) {
         head.data(), anchors, numClasses, input.geo, dopts.conf, dopts.iou,
         dopts.maxDet);
     RETURN_OBJ(buildDetectionResult(det));
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detector, letterboxInfo) {
@@ -492,11 +606,11 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, letterboxInfo) {
         RETURN_THROWS();
     }
 
-    ortv::ModelInput input = ortv::letterboxRgb(
-        *self->buffer, dopts.modelW, dopts.modelH,
-        static_cast<uint8_t>(dopts.pad));
+    try {
+        ortv::ModelInput input = ortv::letterboxRgb(
+            *self->buffer, dopts.modelW, dopts.modelH, dopts.pad);
 
-    array_init(return_value);
+        array_init(return_value);
     add_assoc_long(return_value, "srcW", input.geo.srcW);
     add_assoc_long(return_value, "srcH", input.geo.srcH);
     add_assoc_long(return_value, "modelW", input.geo.dstW);
@@ -504,6 +618,14 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, letterboxInfo) {
     add_assoc_double(return_value, "scale", input.geo.scale);
     add_assoc_long(return_value, "padX", input.geo.padX);
     add_assoc_long(return_value, "padY", input.geo.padY);
+    add_assoc_long(return_value, "resizedW", input.geo.resizedW);
+    add_assoc_long(return_value, "resizedH", input.geo.resizedH);
+    add_assoc_double(return_value, "scaleX", input.geo.scaleX);
+    add_assoc_double(return_value, "scaleY", input.geo.scaleY);
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detector, decodeHead) {
@@ -523,10 +645,6 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, decodeHead) {
         throwDecodeError(error);
         RETURN_THROWS();
     }
-    if (shape.size() != 3) {
-        throwDecodeError("head shape must be [1, channels, anchors]");
-        RETURN_THROWS();
-    }
 
     DetectorOptions dopts;
     if (!parseDetectorOptions(options_z, dopts, error)) {
@@ -534,8 +652,9 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, decodeHead) {
         RETURN_THROWS();
     }
 
-    ortv::LetterboxGeo geo;
-    geo.srcW = static_cast<int32_t>(optLong(options_z, "imageW", dopts.modelW));
+    try {
+        ortv::LetterboxGeo geo;
+        geo.srcW = static_cast<int32_t>(optLong(options_z, "imageW", dopts.modelW));
     geo.srcH = static_cast<int32_t>(optLong(options_z, "imageH", dopts.modelH));
     geo.dstW = dopts.modelW;
     geo.dstH = dopts.modelH;
@@ -543,10 +662,19 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, decodeHead) {
     geo.padX = static_cast<int32_t>(optLong(options_z, "padX", 0));
     geo.padY = static_cast<int32_t>(optLong(options_z, "padY", 0));
 
+    if (!validateHeadBytes(shape, ZSTR_LEN(bytes), error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    if (static_cast<int32_t>(shape[1]) <= 4) {
+        throwDecodeError("head channels must be at least 5");
+        RETURN_THROWS();
+    }
+
     const size_t anchors = static_cast<size_t>(shape[2]);
     const int32_t numClasses = static_cast<int32_t>(shape[1]) - 4;
-    if (numClasses <= 0) {
-        throwDecodeError("head channels must be at least 4");
+    if (dopts.classes > 0 && dopts.classes != numClasses) {
+        throwDecodeError("head class count does not match expected classes");
         RETURN_THROWS();
     }
 
@@ -558,6 +686,10 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, decodeHead) {
         head.data(), anchors, numClasses, geo, dopts.conf, dopts.iou,
         dopts.maxDet);
     RETURN_OBJ(buildDetectionResult(det));
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detection, x1) {

@@ -17,20 +17,24 @@ void ImageBuffer::allocate(int32_t w, int32_t h, const DecodeLimits &limits,
         throw DecodeError(std::string(what) + ": image dimension exceeds " +
                           std::to_string(limits.maxDimension) + " pixels");
     }
-    const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
+    const size_t sw = static_cast<size_t>(w);
+    const size_t sh = static_cast<size_t>(h);
+    if (sw > std::numeric_limits<size_t>::max() / sh) {
+        throw DecodeError(std::string(what) + ": pixel count overflows size_t");
+    }
+    const size_t pixels = sw * sh;
     if (pixels > limits.maxPixels) {
         throw DecodeError(std::string(what) + ": image exceeds " +
                           std::to_string(limits.maxPixels) + " pixels");
     }
-    if (static_cast<size_t>(w) >
-        std::numeric_limits<size_t>::max() / static_cast<size_t>(channels)) {
+    if (sw > std::numeric_limits<size_t>::max() / channels) {
         throw DecodeError(std::string(what) + ": row stride overflows size_t");
     }
-    const size_t stride = static_cast<size_t>(w) * channels;
-    if (pixels > std::numeric_limits<size_t>::max() / channels) {
+    const size_t stride = sw * channels;
+    if (stride > std::numeric_limits<size_t>::max() / sh) {
         throw DecodeError(std::string(what) + ": pixel buffer overflows size_t");
     }
-    const size_t bytes = stride * static_cast<size_t>(h);
+    const size_t bytes = stride * sh;
 
     data.reset(new uint8_t[bytes]);
     width = w;
@@ -83,7 +87,13 @@ void applyOrientation(ImageBuffer &img, int orientation) {
 
     ImageBuffer dst;
     dst.channels = img.channels;
+    if (static_cast<size_t>(dw) > std::numeric_limits<size_t>::max() / dst.channels) {
+        throw DecodeError("orientation transform: row stride overflows size_t");
+    }
     dst.rowStride = static_cast<size_t>(dw) * dst.channels;
+    if (dst.rowStride > std::numeric_limits<size_t>::max() / static_cast<size_t>(dh)) {
+        throw DecodeError("orientation transform: buffer overflows size_t");
+    }
     dst.data.reset(new uint8_t[dst.rowStride * static_cast<size_t>(dh)]);
     dst.width = dw;
     dst.height = dh;

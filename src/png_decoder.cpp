@@ -1,9 +1,9 @@
 #include "png_decoder.h"
 
 #include <csetjmp>
+#include <cstdlib>
 #include <cstring>
 #include <string>
-#include <vector>
 
 #include <png.h>
 
@@ -19,13 +19,24 @@ struct PngReader {
     size_t remaining;
 };
 
+/*
+ * POD-only longjmp context: the fixed error buffer and the malloc'd scanline
+ * row are released on the error path before libpng longjmps, so no
+ * std::string / std::vector destructor is skipped across the jump.
+ */
 struct PngError {
-    std::string message;
+    char message[512];
+    png_bytep row;
 };
 
 void pngErrorFn(png_structrp png, png_const_charp message) {
     auto *perr = static_cast<PngError *>(png_get_error_ptr(png));
-    perr->message = message;
+    std::strncpy(perr->message, message, sizeof(perr->message) - 1);
+    perr->message[sizeof(perr->message) - 1] = '\0';
+    if (perr->row != nullptr) {
+        std::free(perr->row);
+        perr->row = nullptr;
+    }
     longjmp(png_jmpbuf(png), 1);
 }
 
@@ -56,11 +67,12 @@ void decodePng(const uint8_t *bytes, size_t length,
 
     PngReader reader{bytes, length};
     PngError perr;
+    perr.row = nullptr;
     png_set_error_fn(png, &perr, pngErrorFn, nullptr);
 
     if (setjmp(png_jmpbuf(png))) {
         png_destroy_read_struct(&png, &info, nullptr);
-        throw DecodeError("PNG decode failed: " + perr.message);
+        throw DecodeError("PNG decode failed: " + std::string(perr.message));
     }
 
     png_set_read_fn(png, &reader, pngReadFn);
@@ -109,14 +121,19 @@ void decodePng(const uint8_t *bytes, size_t length,
 
     out.allocate(width, height, limits, "PNG");
 
-    std::vector<uint8_t> row(static_cast<size_t>(width) * channels);
-    png_bytep rowPointer = row.data();
+    perr.row = static_cast<png_bytep>(
+        std::malloc(static_cast<size_t>(width) * channels * sizeof(png_byte)));
+    if (perr.row == nullptr) {
+        png_destroy_read_struct(&png, &info, nullptr);
+        throw DecodeError("out of memory allocating PNG scanline");
+    }
+    png_bytep rowPointer = perr.row;
 
     for (int32_t y = 0; y < height; ++y) {
         png_read_rows(png, &rowPointer, nullptr, 1);
         uint8_t *dst = out.pixelAt(0, y);
         for (int32_t x = 0; x < width; ++x) {
-            const uint8_t *src = row.data() + static_cast<size_t>(x) * channels;
+            const uint8_t *src = perr.row + static_cast<size_t>(x) * channels;
             dst[0] = src[0];
             dst[1] = src[1];
             dst[2] = src[2];
@@ -127,6 +144,8 @@ void decodePng(const uint8_t *bytes, size_t length,
         }
     }
 
+    std::free(perr.row);
+    perr.row = nullptr;
     png_read_end(png, info);
     png_destroy_read_struct(&png, &info, nullptr);
 

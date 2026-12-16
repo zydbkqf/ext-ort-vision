@@ -46,7 +46,16 @@ int parseTiffOrientation(const uint8_t *tiff, size_t length) {
         }
         const uint16_t tag = readU16(tiff + offset, littleEndian);
         if (tag == 0x0112) {
-            return readU16(tiff + offset + 8, littleEndian);
+            /* Orientation is SHORT (type 3), count 1, stored inline in the
+             * first two bytes of the 4-byte value field.  Reject mismatched
+             * type/count rather than interpreting an arbitrary entry. */
+            const uint16_t type = readU16(tiff + offset + 2, littleEndian);
+            const uint32_t count = readU32(tiff + offset + 4, littleEndian);
+            if (type != 3 || count != 1) {
+                return 0;
+            }
+            const uint16_t value = readU16(tiff + offset + 8, littleEndian);
+            return (value >= 1 && value <= 8) ? value : 0;
         }
         offset += 12;
     }

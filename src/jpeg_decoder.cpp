@@ -1,9 +1,8 @@
 #include "jpeg_decoder.h"
 
 #include <csetjmp>
-#include <cstring>
+#include <cstdlib>
 #include <string>
-#include <vector>
 
 #include <jpeglib.h>
 #include <setjmp.h>
@@ -15,17 +14,26 @@ namespace ortv {
 
 namespace {
 
+/*
+ * Everything the libjpeg longjmp can reach must stay POD: the error buffer and
+ * the malloc'd scanline row live in this struct so the error_exit path can
+ * release them before control jumps back.  No std::string / std::vector
+ * object is created between setjmp and a libjpeg call that may longjmp.
+ */
 struct JpegError {
     jpeg_error_mgr pub;
     jmp_buf jump;
-    std::string message;
+    char message[JMSG_LENGTH_MAX];
+    JSAMPLE *row;
 };
 
 void jpegErrorExit(j_common_ptr cinfo) {
     auto *err = reinterpret_cast<JpegError *>(cinfo->err);
-    char buffer[JMSG_LENGTH_MAX];
-    (*err->pub.format_message)(cinfo, buffer);
-    err->message = buffer;
+    (*err->pub.format_message)(cinfo, err->message);
+    if (err->row != nullptr) {
+        std::free(err->row);
+        err->row = nullptr;
+    }
     longjmp(err->jump, 1);
 }
 
@@ -35,6 +43,7 @@ void decodeJpeg(const uint8_t *bytes, size_t length,
                 const DecodeLimits &limits, ImageBuffer &out) {
     jpeg_decompress_struct cinfo;
     JpegError jerr;
+    jerr.row = nullptr;
     cinfo.err = jpeg_std_error(&jerr.pub);
     jerr.pub.error_exit = jpegErrorExit;
 
@@ -42,7 +51,7 @@ void decodeJpeg(const uint8_t *bytes, size_t length,
 
     if (setjmp(jerr.jump)) {
         jpeg_destroy_decompress(&cinfo);
-        throw DecodeError("JPEG decode failed: " + jerr.message);
+        throw DecodeError("JPEG decode failed: " + std::string(jerr.message));
     }
 
     /* Keep the APP1 (EXIF) segment so the orientation tag can be read. */
@@ -84,8 +93,14 @@ void decodeJpeg(const uint8_t *bytes, size_t length,
     out.allocate(width, height, limits, "JPEG");
 
     const int srcChannels = gray ? 1 : 3;
-    std::vector<JSAMPLE> row(static_cast<size_t>(width) * srcChannels);
-    JSAMPROW rowPointer = row.data();
+    jerr.row = static_cast<JSAMPLE *>(
+        std::malloc(static_cast<size_t>(width) * srcChannels * sizeof(JSAMPLE)));
+    if (jerr.row == nullptr) {
+        jpeg_finish_decompress(&cinfo);
+        jpeg_destroy_decompress(&cinfo);
+        throw DecodeError("out of memory allocating JPEG scanline");
+    }
+    JSAMPROW rowPointer = jerr.row;
 
     while (cinfo.output_scanline < cinfo.output_height) {
         const int32_t y = static_cast<int32_t>(cinfo.output_scanline);
@@ -93,17 +108,19 @@ void decodeJpeg(const uint8_t *bytes, size_t length,
         uint8_t *dst = out.pixelAt(0, y);
         for (int32_t x = 0; x < width; ++x) {
             if (gray) {
-                const uint8_t v = static_cast<uint8_t>(row[x]);
+                const uint8_t v = static_cast<uint8_t>(jerr.row[x]);
                 dst[0] = dst[1] = dst[2] = v;
             } else {
-                dst[0] = static_cast<uint8_t>(row[3 * x]);
-                dst[1] = static_cast<uint8_t>(row[3 * x + 1]);
-                dst[2] = static_cast<uint8_t>(row[3 * x + 2]);
+                dst[0] = static_cast<uint8_t>(jerr.row[3 * x]);
+                dst[1] = static_cast<uint8_t>(jerr.row[3 * x + 1]);
+                dst[2] = static_cast<uint8_t>(jerr.row[3 * x + 2]);
             }
             dst += 3;
         }
     }
 
+    std::free(jerr.row);
+    jerr.row = nullptr;
     jpeg_finish_decompress(&cinfo);
     jpeg_destroy_decompress(&cinfo);
 

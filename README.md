@@ -1,0 +1,87 @@
+# PHP ONNX Runtime Vision Extension (`ort_vision`)
+
+A Zend C++ satellite extension that sits on top of the
+[`onnxruntime`](https://github.com/zydbkqf/ext-onnxruntime) core extension. It
+decodes JPEG/PNG images into an owned RGB buffer, applies letterbox resize and
+NCHW normalisation, runs inference through the core ABI, and decodes the YOLO
+head with class-aware NMS and inverse letterbox coordinate mapping. It does not
+link against ORT or the core extension directly: the versioned core C ABI is
+resolved at runtime, so a missing or incompatible core degrades to a clear error
+instead of failing at load time.
+
+## Requirements
+
+- PHP **8.0 – 8.6** (ZTS or NTS); PHP 8.7 and newer are not claimed until their
+  Zend ABI is verified.
+- `phpize` / `php-config` from the same PHP installation that will load the
+  module.
+- A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux).
+- The `onnxruntime` core extension loaded in the same PHP process; the vision
+  module consumes its public ABI header at build time but does not link its
+  binary.
+- System decode libraries located through `pkg-config`:
+
+  | Library | pkg-config | Minimum | Purpose |
+  | --- | --- | --- | --- |
+  | libjpeg-turbo (or a compatible IJG libjpeg) | `libjpeg` | libjpeg-turbo 2.x / IJG 8 | JPEG decode |
+  | libpng | `libpng` | 1.6 | PNG decode |
+  | zlib | system / libpng dependency | 1.2 | PNG inflate |
+
+  Install examples:
+
+  - macOS (Homebrew): `brew install jpeg-turbo libpng pkg-config`
+  - Debian/Ubuntu: `sudo apt-get install pkg-config libjpeg62-turbo-dev libpng-dev zlib1g-dev`
+  - Fedora/RHEL: `sudo dnf install pkg-config libjpeg-turbo-devel libpng-devel zlib-devel`
+
+The GD adapter (`Image::fromGd`) needs the PHP **GD** extension loaded at
+runtime; it is resolved lazily and reports unavailable otherwise. GD is never a
+precondition for the JPEG/PNG self-decode path.
+
+## Build
+
+```sh
+phpize
+./configure
+make -j"$(nproc)"
+```
+
+The core public header is taken from the sibling core checkout
+(`../ext-onnxruntime/include`) when it has not been installed into the PHP
+include tree. Install the built `modules/ort_vision.so` into the `extension_dir`
+of the matching PHP build and load it after the core extension.
+
+## Platforms
+
+| Platform | Status |
+| --- | --- |
+| Linux x86_64 / arm64 | Source build supported; system libjpeg/libpng/zlib required |
+| macOS arm64 / x86_64 | Source build supported; Homebrew or system decode libraries |
+| Windows | **Not supported yet.** There is no `config.w32`, no MSVC dependency
+  layout, and no prebuilt Windows package. Windows is omitted from the declared
+  platform families until that exists. |
+
+## Distribution and runtime dependencies
+
+A source-built module links **dynamically** against the system `libjpeg`,
+`libpng16` and `zlib`. On a source install those shared libraries must be
+present at runtime alongside the module.
+
+Prebuilt/binary packages must either:
+
+- bundle the required decode libraries into the package and set an appropriate
+  rpath / library search path, or
+- declare them as platform runtime dependencies (for example the matching
+  `libjpeg-turbo`, `libpng` and `zlib` system packages) so the package manager
+  installs them.
+
+The module itself does not embed or redistribute libjpeg-turbo, libpng, zlib,
+ORT, or any model weights.
+
+## What is not packaged
+
+- The real YOLOv11n ONNX model and the AGPL-licensed natural-photo sample are
+  gitignored fixtures. The end-to-end PHPTs skip when they are absent; CI
+  fetches them from fixed trusted sources and verifies their checksums instead
+  of shipping them in the release tarball.
+- Development scratch files, benchmarks and local tooling are not part of the
+  PECL package.

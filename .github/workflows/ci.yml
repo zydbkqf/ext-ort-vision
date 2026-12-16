@@ -1,0 +1,84 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }} (PHP ${{ matrix.php-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            php-version: "8.6"
+          - os: macos-15
+            php-version: "8.6"
+
+    steps:
+      - name: Checkout vision extension
+        uses: actions/checkout@v4
+
+      - name: Checkout sibling core extension
+        uses: actions/checkout@v4
+        with:
+          repository: zydbkqf/ext-onnxruntime
+          ref: main
+          path: ext-onnxruntime
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          coverage: none
+
+      - name: Cache core ONNX Runtime NuGet SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ext-onnxruntime/nuget
+          key: ort-nuget-${{ runner.os }}-${{ runner.arch }}-cpu-1.32.0
+
+      - name: Install Linux decode libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config libjpeg62-turbo-dev libpng-dev zlib1g-dev
+
+      - name: Install macOS decode libraries
+        if: runner.os == 'macOS'
+        run: brew install jpeg-turbo libpng pkg-config
+
+      - name: Build sibling core extension
+        working-directory: ext-onnxruntime
+        run: |
+          set -euo pipefail
+          phpize --clean
+          phpize
+          ./configure
+          make -j"${JOBS:-8}"
+          if [[ "$(uname -s)" == "Darwin" ]]; then
+            codesign --force --sign - modules/onnxruntime.so
+          fi
+
+      - name: Verify package.xml covers the tree
+        run: bash tests/check-package-contents.sh
+
+      - name: Build vision extension
+        run: |
+          set -euo pipefail
+          phpize --clean
+          phpize
+          ./configure
+          make -j"${JOBS:-8}"
+          if [[ "$(uname -s)" == "Darwin" ]]; then
+            codesign --force --sign - modules/ort_vision.so
+          fi
+
+      - name: Fetch pinned model and sample fixtures
+        run: bash tests/fetch-model-fixtures.sh
+
+      - name: Run PHPT suite (core ABI + YOLO model gate)
+        run: bash tests/run-tests.sh

@@ -7,7 +7,7 @@
  <name>ort_vision</name>
  <channel>pecl.php.net</channel>
  <summary>Vision decode, letterbox preprocessing and YOLO detection adapter for the ONNX Runtime PHP extension</summary>
- <description>Zend C++ satellite extension that decodes JPEG/PNG images into an owned RGB buffer, applies letterbox resize and NCHW normalisation, runs inference through the ext-onnxruntime core ABI, and decodes the YOLO head with class-aware NMS and inverse letterbox coordinate mapping. The GD input adapter is optional; the JPEG/PNG self-decode path does not depend on it.</description>
+ <description>Zend C++ satellite extension that decodes JPEG/PNG images into an owned RGB buffer, applies letterbox resize and NCHW normalisation, runs inference through the ext-onnxruntime core ABI, and decodes the YOLO head with class-aware NMS and inverse letterbox coordinate mapping. The GD input adapter is compiled in and resolves its accessor symbol lazily at runtime; when GD is absent it reports unavailable, and the JPEG/PNG decode path never depends on it.</description>
  <lead>
   <name>Denis Cheung</name>
   <user>denischeung</user>
@@ -28,6 +28,7 @@
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
+   <file name="README.md" role="doc"/>
    <file name="composer.json" role="doc"/>
    <file name="LICENSE" role="doc"/>
    <file name="NOTICE" role="doc"/>
@@ -68,6 +69,9 @@
    <file name="tests/016-decode-limits.phpt" role="test"/>
    <file name="tests/017-letterbox-odd-scale.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
+   <file name="tests/check-package-contents.sh" role="test"/>
+   <file name="tests/fetch-model-fixtures.sh" role="test"/>
+   <file name="tests/run-tests.sh" role="test"/>
    <file name="tests/fixtures/cmyk.jpg" role="test"/>
    <file name="tests/fixtures/exif-orientation.jpg" role="test"/>
    <file name="tests/fixtures/exif-orientation.png" role="test"/>
@@ -89,7 +93,7 @@
   <required>
    <php>
     <min>8.0.0</min>
-    <max>8.99.99</max>
+    <max>8.6.99</max>
    </php>
    <pearinstaller>
     <min>1.10.0</min>

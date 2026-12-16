@@ -37,19 +37,11 @@
         "support-nts": true,
         "os-families": [
             "linux",
-            "darwin",
-            "windows"
+            "darwin"
         ],
         "download-url-method": [
             "pre-packaged-binary",
             "composer-default"
-        ],
-        "configure-options": [
-            {
-                "name": "with-gd",
-                "description": "Enable the optional GD input adapter (JPEG/PNG self-decode path does not depend on it)",
-                "needs-value": false
-            }
         ]
     }
 }

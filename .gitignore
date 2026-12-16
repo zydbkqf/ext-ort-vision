@@ -1,0 +1,79 @@
+# macOS
+.DS_Store
+
+# phpize / autoconf generated files
+/autom4te.cache/
+/build/
+/configure
+/configure.ac
+/config.h
+/config.h.in
+/config.log
+/config.nice
+/config.status
+/libtool
+/Makefile
+/Makefile.fragments
+/Makefile.objects
+/run-tests.php
+/tmp-php.ini
+
+# PHP extension build output
+/modules/
+/.libs/
+/*.la
+/*.lo
+/*.o
+/*.dep
+/src/*.lo
+/src/*.o
+/src/*.dep
+/src/.libs/
+
+# PHP test runner output
+/tests/*.diff
+/tests/*.out
+/tests/*.exp
+/tests/*.log
+/tests/*.sh.log
+
+# Windows phpize / php-sdk generated files
+/x64/
+/configure.bat
+/config.nice.bat
+/configure.js
+/*.obj
+/*.pdb
+/*.ilk
+/*.exp
+/*.lib
+/tests/[0-9][0-9][0-9]-*.php
+/tests/[0-9][0-9][0-9]-*.sh
+
+# Local tooling and coverage
+.idea/
+.vscode/
+*.dSYM/
+*.gcda
+*.gcno
+*.gcov
+
+# Local natural-photo detection sample (third-party binary, not packaged)
+/tests/fixtures/sample-photo.jpg
+
+# Real YOLO model fixture (third-party binary, license not cleared); tests SKIP
+# when it is absent.  Reconstruct locally from the hash/notes in dev docs.
+/tests/fixtures/yolo11n.onnx
+
+# Unreferenced leftover fixture.
+/tests/fixtures/identity.onnx
+
+# Editor / autoconf backup tilde files
+*~
+
+# Office lock/temp files
+~$*.docx
+
+/dev/
+/logs/
+/third_party/

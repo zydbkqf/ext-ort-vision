@@ -46,7 +46,7 @@
         ],
         "configure-options": [
             {
-                "name": "with-ort-vision-gd",
+                "name": "with-gd",
                 "description": "Enable the optional GD input adapter (JPEG/PNG self-decode path does not depend on it)",
                 "needs-value": false
             }

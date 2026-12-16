@@ -56,12 +56,12 @@ dnl The real GD pixel read is wired behind HAVE_ORT_VISION_GD.  The stubbed
 dnl adapter reports unavailable otherwise; JPEG/PNG decode does not call it.
 dnl Use plain AC_ARG_WITH (not PHP_ARG_WITH): phpize's PHP_ALWAYS_SHARED would
 dnl otherwise force the optional feature to "yes" and ignore the default off.
-AC_ARG_WITH([ort-vision-gd],
-  [AS_HELP_STRING([--with-ort-vision-gd], [enable the optional GD input adapter])],
+AC_ARG_WITH([gd],
+  [AS_HELP_STRING([--with-gd], [enable the optional GD input adapter])],
   [],
-  [with_ort_vision_gd=no])
+  [with_gd=no])
 
-AS_IF([test "$with_ort_vision_gd" != "no"], [
+AS_IF([test "$with_gd" != "no"], [
   AC_DEFINE([HAVE_ORT_VISION_GD], [1], [Build the optional GD adapter])
 ])
 

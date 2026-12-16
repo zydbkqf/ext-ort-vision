@@ -82,6 +82,7 @@
    <file name="tests/fixtures/gen_resize_refs.py" role="test"/>
    <file name="tests/fixtures/gray.jpg" role="test"/>
    <file name="tests/fixtures/gray.png" role="test"/>
+   <file name="tests/fixtures/interlaced.png" role="test"/>
    <file name="tests/fixtures/gray16-ramp.png" role="test"/>
    <file name="tests/fixtures/odd-size.png" role="test"/>
    <file name="tests/fixtures/oversized-pixels.png" role="test"/>

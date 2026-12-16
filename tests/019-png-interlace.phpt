@@ -1,21 +1,12 @@
 --TEST--
 Interlaced (Adam7) PNG is rejected explicitly instead of decoded wrong
 --SKIPIF--
-<?php
-if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded');
-if (!function_exists('imagecreatetruecolor') || !function_exists('imagepng')) {
-    die('skip GD imagepng unavailable');
-}
-?>
+<?php if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded'); ?>
 --FILE--
 <?php
 use OnnxRuntime\Vision\Image;
 
-$im = imagecreatetruecolor(4, 4);
-imageinterlace($im, true);
-ob_start();
-imagepng($im);
-$bin = ob_get_clean();
+$bin = file_get_contents(__DIR__ . '/fixtures/interlaced.png');
 
 try {
     Image::fromBytes($bin);

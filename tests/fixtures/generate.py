@@ -66,6 +66,16 @@ def write_jpegs() -> None:
     )
 
 
+def write_interlace_png() -> None:
+    # Adam7 interlaced 4x4 gray; v1 rejects it before the row reader, so the
+    # committed fixture does not depend on GD being available at test time.
+    _magick(
+        ["-size", "4x4", "xc:gray50", "-colorspace", "Gray",
+         "-interlace", "Plane"],
+        BASE / "interlaced.png",
+    )
+
+
 def write_exif_jpeg() -> None:
     # 4x2 gray base, then inject APP1 EXIF Orientation = 6 (90 CW).
     base = BASE / "exif-base.jpg"
@@ -227,6 +237,7 @@ def write_resize_sources():
 def main() -> None:
     write_jpegs()
     write_exif_jpeg()
+    write_interlace_png()
     write_pngs()
     write_resize_sources()
 

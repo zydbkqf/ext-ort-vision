@@ -18,11 +18,12 @@
 | `resize-ramp2.png` / `resize-ramp2.ref.4x6.bin` | 7×5 斜坡 RGB 与 OpenCV 4×6 非均匀缩放参考 |
 | `cmyk.jpg` | CMYK JPEG，v1 明确拒绝 |
 | `truncated.png` | 流被截断的 PNG，解码失败且不留下半初始化 Image |
+| `interlaced.png` | 4×4 Adam7 隔行 PNG（灰度），v1 在逐行解码前明确拒绝，不生成错误像素 |
 | `oversized.png` | 20000×2 调色板 PNG，触发尺寸上限拒绝 |
 | `oversized-pixels.png` | 10000×7000 调色板 PNG，70MP 超 64MP 像素预算（维度仍 <16384） |
 | `unsupported.bin` | GIF 魔数字节，不支持的容器格式 |
 
-二进制由 `generate.py` 重新生成（JPEG 编码依赖 ImageMagick `magick`，PNG/字节 fixture 用 Python `zlib`/`struct`）：
+二进制由 `generate.py` 重新生成（JPEG 与隔行 PNG 编码依赖 ImageMagick `magick`，其余 PNG/字节 fixture 用 Python `zlib`/`struct`）：
 
     python3 tests/fixtures/generate.py
 

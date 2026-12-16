@@ -1,0 +1,34 @@
+# Vision decode fixtures
+
+这些是提交在仓库里的确定性测试数据，PHPT 只读取本地文件，不会下载图片。
+
+| 文件 | 用途 |
+| --- | --- |
+| `rgb.jpg` | 2×2 sRGB JPEG，基本 RGB 解码路径 |
+| `gray.jpg` | 2×2 灰度 JPEG，解码后复制为三通道 RGB |
+| `gray.png` | 2×2 16-bit 灰度 PNG；v1 取高 8 位（解码值 18） |
+| `gray16-ramp.png` | 1×14 16-bit 灰度斜坡，含 `>>8` 桶边界探针；8-bit 输出锁定在 `008-png-16bit.phpt` |
+| `palette.png` | 2×2 调色板 PNG，展开为 RGB `(200,100,50)` |
+| `rgba.png` | 2×2 RGBA；半透明红、不透明蓝、全透明黑，按黑底合成 |
+| `exif-orientation.jpg` | 4×2 灰度 JPEG，EXIF Orientation 6，解码后为 2×4 |
+| `exif-orientation.png` | 4×2 RGB PNG，eXIf chunk Orientation 6，解码后为 2×4 |
+| `odd-size.png` | 37×29 RGB PNG，非整数 letterbox scale 的几何回归探针 |
+| `cmyk.jpg` | CMYK JPEG，v1 明确拒绝 |
+| `truncated.png` | 流被截断的 PNG，解码失败且不留下半初始化 Image |
+| `oversized.png` | 20000×2 调色板 PNG，触发尺寸上限拒绝 |
+| `oversized-pixels.png` | 10000×7000 调色板 PNG，70MP 超 64MP 像素预算（维度仍 <16384） |
+| `unsupported.bin` | GIF 魔数字节，不支持的容器格式 |
+
+二进制由 `generate.py` 重新生成（JPEG 编码依赖 ImageMagick `magick`，PNG/字节 fixture 用 Python `zlib`/`struct`）：
+
+    python3 tests/fixtures/generate.py
+
+EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8 会交换宽高。
+
+## 本地自然照片样本（不打包）
+
+`sample-photo.jpg` 是 gitignore 的本地夹具，供 `014-detector-natural-photo.phpt` 在真实自然图像上验收检测链路；文件缺失时该 PHPT 自动 SKIP，不进入分发包。
+
+- 当前本地样本来自 ultralytics 官方 `bus.jpg`（810×1080，`https://cdn.jsdelivr.net/gh/ultralytics/ultralytics@main/ultralytics/assets/bus.jpg`）。
+- 该样本随 ultralytics 仓库以 AGPL-3.0 提供，本扩展为 MIT 许可，因此**不把该二进制提交进仓库**；开发者可自行放置一张有权再分发的自然照片到该路径。
+- `014` 只断言不变量：原图尺寸一致、框落在图内、分数在 `[0.25, 1.0]`、至少有一个检测；不锁定具体类别、框坐标或分数（跨 ORT 版本/样本会变）。

@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Regenerate the deterministic decode fixtures.
+
+PHPT reads the committed binary fixtures and never downloads images.  This
+script is for maintainers only; it requires the ImageMagick `magick` binary
+for JPEG encoding, and Python 3.8+ for the PNG/byte fixtures.
+
+    python3 tests/fixtures/generate.py
+"""
+
+from pathlib import Path
+import struct
+import subprocess
+import zlib
+
+BASE = Path(__file__).resolve().parent
+
+
+def _chunk(tag: bytes, data: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(data))
+        + tag
+        + data
+        + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    )
+
+
+def _png(
+    width: int,
+    height: int,
+    color_type: int,
+    bit_depth: int,
+    raw_rows: list[bytes],
+    palette: list[list[int]] | None = None,
+) -> bytes:
+    ihdr = struct.pack(
+        ">IIBBBBB", width, height, bit_depth, color_type, 0, 0, 0
+    )
+    out = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr)
+    if palette is not None:
+        out += _chunk(b"PLTE", b"".join(bytes(p) for p in palette))
+    raw = b"".join(b"\x00" + row for row in raw_rows)
+    out += _chunk(b"IDAT", zlib.compress(raw, 9))
+    out += _chunk(b"IEND", b"")
+    return out
+
+
+def _magick(args: list[str], out: Path) -> None:
+    subprocess.run(["magick", *args, str(out)], check=True)
+
+
+def write_jpegs() -> None:
+    # RGB 2x2 sRGB.
+    _magick(["-size", "2x2", "xc:rgb(200,100,50)"], BASE / "rgb.jpg")
+
+    # Grayscale 2x2.
+    _magick(
+        ["-size", "2x2", "xc:gray(50%)", "-colorspace", "Gray"],
+        BASE / "gray.jpg",
+    )
+
+    # CMYK JPEG, rejected by v1.
+    _magick(
+        ["-size", "2x2", "xc:red", "-colorspace", "CMYK"],
+        BASE / "cmyk.jpg",
+    )
+
+
+def write_exif_jpeg() -> None:
+    # 4x2 gray base, then inject APP1 EXIF Orientation = 6 (90 CW).
+    base = BASE / "exif-base.jpg"
+    _magick(
+        ["-size", "4x2", "xc:gray(50%)", "-colorspace", "Gray"], base
+    )
+    jpeg = base.read_bytes()
+
+    tiff = b"II" + struct.pack("<H", 42) + struct.pack("<I", 8)
+    tiff += struct.pack("<H", 1)  # one IFD0 entry
+    tiff += struct.pack("<HHII", 0x0112, 3, 1, 6)  # Orientation, SHORT, 1
+    exif = b"Exif\x00\x00" + tiff
+    app1 = b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif
+
+    assert jpeg[:2] == b"\xff\xd8"
+    (BASE / "exif-orientation.jpg").write_bytes(jpeg[:2] + app1 + jpeg[2:])
+    base.unlink()
+
+
+def _tiff_orientation(orientation: int) -> bytes:
+    # Little-endian TIFF holding one IFD0 entry: Orientation (0x0112, SHORT).
+    tiff = b"II" + struct.pack("<H", 42) + struct.pack("<I", 8)
+    tiff += struct.pack("<H", 1)
+    tiff += struct.pack("<HHII", 0x0112, 3, 1, orientation)
+    return tiff
+
+
+def write_pngs() -> None:
+    # 16-bit grayscale, sample 4779 (0x12AB); v1 keeps the high byte (18).
+    v = 4779
+    gray_row = (v.to_bytes(2, "big") * 2)
+    (BASE / "gray.png").write_bytes(
+        _png(2, 2, 0, 16, [gray_row, gray_row])
+    )
+
+    # Palette -> RGB, single entry (200,100,50).
+    palette_row = bytes([0, 0])
+    (BASE / "palette.png").write_bytes(
+        _png(2, 2, 3, 8, [palette_row, palette_row], [[200, 100, 50]])
+    )
+
+    # 16-bit gray ramp spanning 0..65535, with >>8 bucket-boundary probes.
+    # v1 keeps the high byte (v >> 8); expected 8-bit values are locked in
+    # tests/008-png-16bit.phpt.
+    ramp_values = [
+        0, 128, 255, 256, 257, 511, 512,
+        16384, 32768, 49151, 65279, 65280, 65534, 65535,
+    ]
+    ramp_row = b"".join(v.to_bytes(2, "big") for v in ramp_values)
+    (BASE / "gray16-ramp.png").write_bytes(
+        _png(len(ramp_values), 1, 0, 16, [ramp_row])
+    )
+
+    # RGBA: (0,0) red half-transparent, (1,1) opaque blue, rest black alpha 0.
+    rows = [
+        bytes([255, 0, 0, 128, 0, 0, 0, 0]),
+        bytes([0, 0, 0, 0, 0, 0, 255, 255]),
+    ]
+    (BASE / "rgba.png").write_bytes(_png(2, 2, 6, 8, rows))
+
+    # Oversized: palette 20000x2; the dimension check rejects before rows are
+    # decoded, so the IDAT content is a stub.
+    ihdr = struct.pack(">IIBBBBB", 20000, 2, 1, 3, 0, 0, 0)
+    oversized = (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", ihdr)
+        + _chunk(b"PLTE", bytes([200, 100, 50]))
+        + _chunk(b"IDAT", zlib.compress(b"\x00", 9))
+        + _chunk(b"IEND", b"")
+    )
+    (BASE / "oversized.png").write_bytes(oversized)
+
+    # Truncated PNG: a valid palette header cut off mid-stream.
+    stub = _png(2, 2, 3, 8, [bytes([0, 0]), bytes([0, 0])], [[200, 100, 50]])
+    (BASE / "truncated.png").write_bytes(stub[:40])
+
+    # Unsupported format: GIF magic bytes only.
+    (BASE / "unsupported.bin").write_bytes(b"GIF89a" + b"\x00" * 20)
+
+    # Odd-size RGB (37x29): non-integer letterbox scale regression probe.
+    gray_row = bytes([128, 100, 60]) * 37
+    (BASE / "odd-size.png").write_bytes(
+        _png(37, 29, 2, 8, [gray_row] * 29)
+    )
+
+    # RGB 4x2 with an eXIf chunk carrying Orientation = 6 (90 CW); the decoded
+    # buffer must be swapped to 2x4, mirroring the JPEG APP1 path.
+    rgb_row = bytes([200, 100, 50]) * 4
+    ihdr = struct.pack(">IIBBBBB", 4, 2, 8, 2, 0, 0, 0)
+    exif_chunk = _chunk(b"eXIf", _tiff_orientation(6))
+    exif_png = (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", ihdr)
+        + exif_chunk
+        + _chunk(b"IDAT", zlib.compress(b"\x00" + rgb_row + b"\x00" + rgb_row, 9))
+        + _chunk(b"IEND", b"")
+    )
+    (BASE / "exif-orientation.png").write_bytes(exif_png)
+
+    # Over the pixel budget (70MP > 64MP) but both dimensions stay under 16384,
+    # so the pixel-count ceiling rejects before rows are decoded; IDAT is a stub.
+    ihdr = struct.pack(">IIBBBBB", 10000, 7000, 1, 3, 0, 0, 0)
+    big_pixels = (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", ihdr)
+        + _chunk(b"PLTE", bytes([200, 100, 50]))
+        + _chunk(b"IDAT", zlib.compress(b"\x00", 9))
+        + _chunk(b"IEND", b"")
+    )
+    (BASE / "oversized-pixels.png").write_bytes(big_pixels)
+
+
+def main() -> None:
+    write_jpegs()
+    write_exif_jpeg()
+    write_pngs()
+
+
+if __name__ == "__main__":
+    main()

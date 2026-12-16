@@ -18,5 +18,5 @@ $wide = Detector::letterboxInfo($img, ['modelW' => 320, 'modelH' => 240]);
 echo json_encode($wide), "\n";
 ?>
 --EXPECT--
-{"srcW":2,"srcH":2,"modelW":640,"modelH":640,"scale":320,"padX":0,"padY":0}
-{"srcW":2,"srcH":2,"modelW":320,"modelH":240,"scale":120,"padX":40,"padY":0}
+{"srcW":2,"srcH":2,"modelW":640,"modelH":640,"scale":320,"padX":0,"padY":0,"resizedW":640,"resizedH":640,"scaleX":320,"scaleY":320}
+{"srcW":2,"srcH":2,"modelW":320,"modelH":240,"scale":120,"padX":40,"padY":0,"resizedW":240,"resizedH":240,"scaleX":120,"scaleY":120}

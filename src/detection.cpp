@@ -38,8 +38,10 @@ DetectionResult decodeYoloHead(const float *head, size_t anchors,
     }
 
     const float invScale = 1.0f / geo.scale;
-    const float maxX = static_cast<float>(geo.srcW - 1);
-    const float maxY = static_cast<float>(geo.srcH - 1);
+    /* Half-open interval [0,W) x [0,H): clip to the image edge coordinates,
+     * not W-1/H-1, so a mapped box does not lose a last column/row. */
+    const float maxX = static_cast<float>(geo.srcW);
+    const float maxY = static_cast<float>(geo.srcH);
 
     std::vector<Detection> candidates;
 

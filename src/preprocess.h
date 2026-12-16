@@ -22,9 +22,13 @@ struct LetterboxGeo {
     int32_t srcH = 0;
     int32_t dstW = 0;
     int32_t dstH = 0;
-    float scale = 1.0f; /* uniform resize factor, applied to both axes */
-    int32_t padX = 0;   /* left padding in destination canvas */
-    int32_t padY = 0;   /* top padding in destination canvas */
+    float scale = 1.0f;  /* uniform ideal resize factor; used for box inverse map */
+    int32_t padX = 0;    /* left padding in destination canvas */
+    int32_t padY = 0;    /* top padding in destination canvas */
+    float scaleX = 1.0f; /* actual forward resize ratio X: resizedW/srcW (metadata) */
+    float scaleY = 1.0f; /* actual forward resize ratio Y: resizedH/srcH (metadata) */
+    int32_t resizedW = 0;
+    int32_t resizedH = 0;
 };
 
 /* Owned normalized NCHW float32 buffer: 1 x 3 x dstH x dstW, channel-major. */
@@ -36,12 +40,12 @@ struct ModelInput {
 };
 
 /*
- * Letterbox `img` to dstW x dstH, pad with gray `pad` (default 114), then
- * produce the normalized NCHW float32 buffer.  Throws DecodeError on an empty
- * source or an overflowing target size.
+ * Letterbox `img` to dstW x dstH, pad with gray `pad` (default 114, 0..255),
+ * then produce the normalized NCHW float32 buffer.  Throws DecodeError on an
+ * empty source, an out-of-range pad, or an overflowing target size.
  */
 ModelInput letterboxRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH,
-                        uint8_t pad = 114);
+                        int32_t pad = 114);
 
 }  // namespace ortv
 

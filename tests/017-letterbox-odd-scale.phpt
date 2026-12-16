@@ -33,5 +33,5 @@ foreach ($cases as $opts) {
 }
 ?>
 --EXPECT--
-{"srcW":37,"srcH":29,"modelW":640,"modelH":640,"scale":17.29729652404785,"padX":0,"padY":69}
-{"srcW":37,"srcH":29,"modelW":320,"modelH":240,"scale":8.275861740112305,"padX":7,"padY":0}
+{"srcW":37,"srcH":29,"modelW":640,"modelH":640,"scale":17.29729652404785,"padX":0,"padY":69,"resizedW":640,"resizedH":502,"scaleX":17.29729652404785,"scaleY":17.310344696044922}
+{"srcW":37,"srcH":29,"modelW":320,"modelH":240,"scale":8.275861740112305,"padX":7,"padY":0,"resizedW":306,"resizedH":240,"scaleX":8.270270347595215,"scaleY":8.275861740112305}

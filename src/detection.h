@@ -35,6 +35,22 @@ struct DetectionResult {
 };
 
 /*
+ * v1 YOLO export contract this adapter accepts; other input/output layouts
+ * are rejected rather than inferred.  The input is 1 x 3 x H x W float32
+ * NCHW; the first output is 1 x (4 + numClasses) x anchors float32, channel
+ * first, box cxcywh in model pixels, the class branch already sigmoid-activated
+ * inside the exported graph, and NMS runs here.
+ */
+struct YoloModelSpec {
+    int32_t inputChannels = 3;
+    int32_t outputRank = 3;
+    int32_t outputBatch = 1;
+    const char *boxFormat = "cxcywh";
+    bool scoreSigmoidInGraph = true;
+    bool internalNms = true;
+};
+
+/*
  * Decode a YOLO head with shape [1, 4 + numClasses, anchors], row-major over
  * anchors: element (row, anchor) at head[row * anchors + anchor].  Boxes are
  * cxcywh in model-input pixels.  The class branch is sigmoid-activated inside

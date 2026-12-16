@@ -56,8 +56,8 @@ void pngReadFn(png_structrp png, png_bytep out, png_size_t count) {
  * over this destructor, and the setjmp handler destroys the structs itself.
  */
 struct PngReadGuard {
-    png_structrp *png;
-    png_infop *info;
+    png_structpp png;
+    png_infopp info;
     bool armed;
 
     ~PngReadGuard() {

@@ -32,7 +32,7 @@ instead of failing at load time.
   Install examples:
 
   - macOS (Homebrew): `brew install jpeg-turbo libpng pkg-config`
-  - Debian/Ubuntu: `sudo apt-get install pkg-config libjpeg62-turbo-dev libpng-dev zlib1g-dev`
+  - Debian/Ubuntu: `sudo apt-get install pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev`
   - Fedora/RHEL: `sudo dnf install pkg-config libjpeg-turbo-devel libpng-devel zlib-devel`
 
 The GD adapter (`Image::fromGd`) needs the PHP **GD** extension loaded at

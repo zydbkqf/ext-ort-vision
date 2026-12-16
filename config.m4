@@ -49,7 +49,11 @@ dnl The vision extension only consumes the versioned C ABI; it does not link
 dnl against core or ORT.  The header is installed by core's `make install`;
 dnl fall back to the sibling core checkout for the local spike when it has not
 dnl been installed yet.
+dnl The sibling core checkout may sit beside this extension (local spike) or
+dnl inside the vision checkout (CI nested checkout); add both candidate include
+dnl dirs.  A missing -I path is harmless to the compiler.
 PHP_ADD_INCLUDE([$abs_srcdir/../ext-onnxruntime/include])
+PHP_ADD_INCLUDE([$abs_srcdir/ext-onnxruntime/include])
 
 dnl The GD adapter is compiled in; it resolves the GD accessor symbol lazily at
 dnl runtime and reports unavailable when GD is not loaded.  It is never on the

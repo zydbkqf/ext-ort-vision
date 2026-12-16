@@ -7,11 +7,11 @@
 #include "image_buffer.h"
 #include "detection.h"
 
-#define PHP_ORTVISION_EXTNAME "ortvision"
-#define PHP_ORTVISION_VERSION "0.1.0"
+#define PHP_ORT_VISION_EXTNAME "ort_vision"
+#define PHP_ORT_VISION_VERSION "0.1.1"
 
-extern zend_module_entry ortvision_module_entry;
-#define phpext_ortvision_ptr &ortvision_module_entry
+extern zend_module_entry ort_vision_module_entry;
+#define phpext_ort_vision_ptr &ort_vision_module_entry
 
 namespace ortv {
 namespace zend {

@@ -1,7 +1,7 @@
 --TEST--
 Decode rejects empty, unsupported, truncated and oversized inputs without a half-built Image
 --SKIPIF--
-<?php if (!extension_loaded('ortvision')) die('skip ortvision not loaded'); ?>
+<?php if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded'); ?>
 --FILE--
 <?php
 use OnnxRuntime\Vision\Image;

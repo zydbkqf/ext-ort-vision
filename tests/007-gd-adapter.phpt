@@ -2,7 +2,7 @@
 GD adapter reads truecolor, semi-transparent and palette pixels into owned RGB
 --SKIPIF--
 <?php
-if (!extension_loaded('ortvision')) die('skip ortvision not loaded');
+if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded');
 use OnnxRuntime\Vision\Image;
 if (!Image::gdAvailable()) die('skip GD adapter was not built');
 if (!function_exists('imagecreatetruecolor')) die('skip GD functions unavailable');

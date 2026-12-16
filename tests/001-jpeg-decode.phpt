@@ -1,7 +1,7 @@
 --TEST--
 JPEG decode: RGB and grayscale JPEGs expand to owned RGB buffers
 --SKIPIF--
-<?php if (!extension_loaded('ortvision')) die('skip ortvision not loaded'); ?>
+<?php if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded'); ?>
 --FILE--
 <?php
 use OnnxRuntime\Vision\Image;

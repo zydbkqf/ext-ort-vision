@@ -2,7 +2,7 @@
 Detector decodeHead drops low confidence, runs class-aware NMS and inverse letterbox map
 --SKIPIF--
 <?php
-if (!extension_loaded('ortvision')) die('skip ortvision not loaded');
+if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded');
 ?>
 --FILE--
 <?php

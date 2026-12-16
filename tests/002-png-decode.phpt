@@ -1,7 +1,7 @@
 --TEST--
 PNG decode: palette and grayscale images expand to RGB
 --SKIPIF--
-<?php if (!extension_loaded('ortvision')) die('skip ortvision not loaded'); ?>
+<?php if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded'); ?>
 --FILE--
 <?php
 use OnnxRuntime\Vision\Image;

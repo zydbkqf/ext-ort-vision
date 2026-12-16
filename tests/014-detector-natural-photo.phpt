@@ -2,7 +2,7 @@
 Detector runs on a local natural photo and returns in-bounds detections
 --SKIPIF--
 <?php
-if (!extension_loaded('ortvision')) die('skip ortvision not loaded');
+if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded');
 if (!extension_loaded('onnxruntime')) die('skip onnxruntime core not loaded');
 if (!file_exists(__DIR__ . '/fixtures/sample-photo.jpg')) die('skip local natural-photo sample not present');
 ?>

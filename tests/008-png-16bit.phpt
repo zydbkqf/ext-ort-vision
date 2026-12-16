@@ -1,7 +1,7 @@
 --TEST--
 16-bit gray PNG reduces to 8-bit via high-byte truncation (v1 >>8)
 --SKIPIF--
-<?php if (!extension_loaded('ortvision')) die('skip ortvision not loaded'); ?>
+<?php if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded'); ?>
 --FILE--
 <?php
 use OnnxRuntime\Vision\Image;

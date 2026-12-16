@@ -692,7 +692,7 @@ const zend_function_entry detection_result_methods[] = {
 
 }  // namespace
 
-PHP_MINIT_FUNCTION(ortvision) {
+PHP_MINIT_FUNCTION(ort_vision) {
     zend_class_entry ce;
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "DecodeException", nullptr);
@@ -740,42 +740,42 @@ PHP_MINIT_FUNCTION(ortvision) {
     return SUCCESS;
 }
 
-PHP_RINIT_FUNCTION(ortvision) {
-#if defined(ZTS) && defined(COMPILE_DL_ORTVISION)
+PHP_RINIT_FUNCTION(ort_vision) {
+#if defined(ZTS) && defined(COMPILE_DL_ORT_VISION)
     ZEND_TSRMLS_CACHE_UPDATE();
 #endif
     return SUCCESS;
 }
 
-PHP_MSHUTDOWN_FUNCTION(ortvision) {
+PHP_MSHUTDOWN_FUNCTION(ort_vision) {
     ortv::coreResetCache();
     return SUCCESS;
 }
 
-PHP_MINFO_FUNCTION(ortvision) {
+PHP_MINFO_FUNCTION(ort_vision) {
     php_info_print_table_start();
-    php_info_print_table_header(2, "ortvision", "value");
+    php_info_print_table_header(2, "ort_vision", "value");
     php_info_print_table_row(2, "GD adapter",
                              ortv::gdAdapterAvailable() ? "enabled" : "disabled");
     php_info_print_table_end();
 }
 
-zend_module_entry ortvision_module_entry = {
+zend_module_entry ort_vision_module_entry = {
     STANDARD_MODULE_HEADER,
-    PHP_ORTVISION_EXTNAME,
+    PHP_ORT_VISION_EXTNAME,
     nullptr, /* functions */
-    PHP_MINIT(ortvision),
-    PHP_MSHUTDOWN(ortvision),
-    PHP_RINIT(ortvision),
+    PHP_MINIT(ort_vision),
+    PHP_MSHUTDOWN(ort_vision),
+    PHP_RINIT(ort_vision),
     nullptr, /* RSHUTDOWN */
-    PHP_MINFO(ortvision),
-    PHP_ORTVISION_VERSION,
+    PHP_MINFO(ort_vision),
+    PHP_ORT_VISION_VERSION,
     STANDARD_MODULE_PROPERTIES,
 };
 
-#ifdef COMPILE_DL_ORTVISION
+#ifdef COMPILE_DL_ORT_VISION
 #ifdef ZTS
 ZEND_TSRMLS_CACHE_DEFINE()
 #endif
-ZEND_GET_MODULE(ortvision)
+ZEND_GET_MODULE(ort_vision)
 #endif

@@ -2,7 +2,7 @@
 Decode rejects over-budget pixel count and over-size compressed buffers
 --SKIPIF--
 <?php
-if (!extension_loaded('ortvision')) die('skip ortvision not loaded');
+if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded');
 /* The compressed-bytes case stages a >64MB buffer; skip under a tight limit. */
 $ml = ini_get('memory_limit');
 if ($ml !== '-1' && $ml !== '') {

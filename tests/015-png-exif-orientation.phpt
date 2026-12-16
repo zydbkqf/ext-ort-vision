@@ -1,7 +1,7 @@
 --TEST--
 PNG eXIf Orientation 6 (90 CW) is applied at decode time
 --SKIPIF--
-<?php if (!extension_loaded('ortvision')) die('skip ortvision not loaded'); ?>
+<?php if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded'); ?>
 --FILE--
 <?php
 use OnnxRuntime\Vision\Image;

@@ -2,7 +2,7 @@
 Detector end to end: letterbox -> core ABI run -> decode against the real yolo11n.onnx
 --SKIPIF--
 <?php
-if (!extension_loaded('ortvision')) die('skip ortvision not loaded');
+if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded');
 if (!extension_loaded('onnxruntime')) die('skip onnxruntime core not loaded');
 if (!file_exists(__DIR__ . '/fixtures/yolo11n.onnx')) die('skip model fixture missing');
 ?>

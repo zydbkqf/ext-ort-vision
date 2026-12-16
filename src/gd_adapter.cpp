@@ -1,53 +1,86 @@
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "gd_adapter.h"
 
 #include <cstring>
+#include <dlfcn.h>
 
-#include "vision_error.h"
+#include "zend_hash.h"
+#include "zend_modules.h"
 
-#ifdef HAVE_ORT_VISION_GD
 extern "C" {
 #include "ext/gd/libgd/gd.h"
 }
-/* The accessor lives in the loaded GD module; php_gd.h only exposes its
- * prototype under the GD build flags, so declare it here. */
-extern "C" gdImagePtr php_gd_libgdimageptr_from_zval_p(zval *zp);
-#endif
+
+#include "vision_error.h"
 
 namespace ortv {
 
-bool gdAdapterAvailable() {
-#ifdef HAVE_ORT_VISION_GD
-    return true;
-#else
-    return false;
-#endif
+namespace {
+
+constexpr const char *GD_MODULE_NAME = "gd";
+constexpr const char *GD_ACCESSOR_SYMBOL = "php_gd_libgdimageptr_from_zval_p";
+
+typedef gdImageStruct *(*gd_accessor_fn)(zval *);
+
+gd_accessor_fn g_accessor = nullptr;
+bool g_resolved = false;
+
+/* Resolve the GD accessor lazily, the same three-tier search the core bridge
+ * uses: loaded module registry handle first, then the global symbol scope.
+ * The adapter is always compiled in; availability reflects whether GD is
+ * actually loaded and exports the accessor in this process. */
+gd_accessor_fn resolveAccessor() {
+    if (g_resolved) {
+        return g_accessor;
+    }
+    g_resolved = true;
+
+    zend_module_entry *gd = static_cast<zend_module_entry *>(
+        zend_hash_str_find_ptr(&module_registry, GD_MODULE_NAME,
+                               std::strlen(GD_MODULE_NAME)));
+    if (gd != nullptr && gd->handle != nullptr) {
+        void *sym = dlsym(gd->handle, GD_ACCESSOR_SYMBOL);
+        if (sym != nullptr) {
+            g_accessor = reinterpret_cast<gd_accessor_fn>(sym);
+            return g_accessor;
+        }
+    }
+
+    void *sym = dlsym(RTLD_DEFAULT, GD_ACCESSOR_SYMBOL);
+    if (sym != nullptr) {
+        g_accessor = reinterpret_cast<gd_accessor_fn>(sym);
+    }
+    return g_accessor;
 }
 
-#ifdef HAVE_ORT_VISION_GD
 /* GD stores alpha as 0..127 where 0 is opaque and 127 fully transparent;
  * the unified buffer uses 0..255 where 255 is opaque and 0 transparent. */
-static uint8_t gdAlphaToUnified(int a7) {
+uint8_t gdAlphaToUnified(int a7) {
     if (a7 < 0) a7 = 0;
     if (a7 > 127) a7 = 127;
     return static_cast<uint8_t>((127 - a7) * 255 / 127);
 }
-#endif
+
+}  // namespace
+
+bool gdAdapterAvailable() {
+    return resolveAccessor() != nullptr;
+}
 
 void decodeFromGd(zval *gdObject, const DecodeLimits &limits, ImageBuffer &out) {
-#ifdef HAVE_ORT_VISION_GD
+    gd_accessor_fn accessor = resolveAccessor();
+    if (accessor == nullptr) {
+        throw DecodeError("GD adapter unavailable: GD extension is not loaded");
+    }
     if (Z_TYPE_P(gdObject) != IS_OBJECT) {
         throw DecodeError("value is not a GD image");
     }
     zend_class_entry *ce = Z_OBJCE_P(gdObject);
-    if (ce->name == nullptr || std::strcmp(ZSTR_VAL(ce->name), "GdImage") != 0) {
+    if (ce->name == nullptr ||
+        std::strcmp(ZSTR_VAL(ce->name), "GdImage") != 0) {
         throw DecodeError("value is not a GD image");
     }
 
-    gdImagePtr im = php_gd_libgdimageptr_from_zval_p(gdObject);
+    gdImageStruct *im = accessor(gdObject);
     if (im == nullptr) {
         throw DecodeError("value is not a GD image");
     }
@@ -61,11 +94,11 @@ void decodeFromGd(zval *gdObject, const DecodeLimits &limits, ImageBuffer &out) 
             int r = 0, g = 0, b = 0, a7 = 0;
 
             if (im->trueColor) {
-                int c = im->tpixels[y][x];
-                a7 = gdTrueColorGetAlpha(c);
-                r = gdTrueColorGetRed(c);
-                g = gdTrueColorGetGreen(c);
-                b = gdTrueColorGetBlue(c);
+                int cpx = im->tpixels[y][x];
+                a7 = gdTrueColorGetAlpha(cpx);
+                r = gdTrueColorGetRed(cpx);
+                g = gdTrueColorGetGreen(cpx);
+                b = gdTrueColorGetBlue(cpx);
             } else {
                 int idx = im->pixels[y][x];
                 if (idx < 0 || idx >= im->colorsTotal) {
@@ -89,9 +122,6 @@ void decodeFromGd(zval *gdObject, const DecodeLimits &limits, ImageBuffer &out) 
             dst[2] = bb;
         }
     }
-#else
-    throw DecodeError("GD adapter was not built into this extension");
-#endif
 }
 
 }  // namespace ortv

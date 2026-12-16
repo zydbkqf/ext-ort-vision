@@ -11,15 +11,16 @@ namespace ortv {
 
 /*
  * GD is an independent input adapter.  It is never on the JPEG / PNG decode
- * path: the extension builds and decodes without GD, and JPEG/PNG do not call
- * into it.  The real pixel read is wired behind HAVE_ORT_VISION_GD; when the
- * adapter is not built, this reports unavailable instead of failing the core
+ * path: the extension decodes without relying on GD at runtime, and JPEG/PNG
+ * do not call into it.  The adapter is compiled in but resolves its accessor
+ * symbol lazily; when GD is not loaded, `gdAdapterAvailable()` reports
+ * unavailable and `decodeFromGd()` throws, without affecting the rest of the
  * image path.
  */
 bool gdAdapterAvailable();
 
-/* Decode from a PHP GD object.  Only compiled when HAVE_ORT_VISION_GD is
- * defined; otherwise throws DecodeError. */
+/* Decode from a PHP GD object.  Throws DecodeError when GD is unavailable or
+ * the zval is not a GD image. */
 void decodeFromGd(zval *gdObject, const DecodeLimits &limits, ImageBuffer &out);
 
 }  // namespace ortv

@@ -6,8 +6,8 @@ dnl This self-contained build always ships the extension as a dynamic module.
 ext_shared=yes
 
 dnl Required decode dependencies: libjpeg-turbo (pkg-config name libjpeg) and
-dnl libpng.  These are the JPEG/PNG core path; GD is an optional adapter and
-dnl must never be a precondition for them.
+dnl libpng.  These are the JPEG/PNG core path; the GD adapter is compiled in but
+dnl resolves its symbol at runtime, so it must never gate these libraries.
 
 if ! command -v pkg-config >/dev/null 2>&1; then
   AC_MSG_ERROR([pkg-config is required to locate libjpeg-turbo and libpng])
@@ -51,19 +51,9 @@ dnl fall back to the sibling core checkout for the local spike when it has not
 dnl been installed yet.
 PHP_ADD_INCLUDE([$abs_srcdir/../ext-onnxruntime/include])
 
-dnl --- Optional GD adapter (not on the JPEG/PNG path) ----------------------
-dnl The real GD pixel read is wired behind HAVE_ORT_VISION_GD.  The stubbed
-dnl adapter reports unavailable otherwise; JPEG/PNG decode does not call it.
-dnl Use plain AC_ARG_WITH (not PHP_ARG_WITH): phpize's PHP_ALWAYS_SHARED would
-dnl otherwise force the optional feature to "yes" and ignore the default off.
-AC_ARG_WITH([gd],
-  [AS_HELP_STRING([--with-gd], [enable the optional GD input adapter])],
-  [],
-  [with_gd=no])
-
-AS_IF([test "$with_gd" != "no"], [
-  AC_DEFINE([HAVE_ORT_VISION_GD], [1], [Build the optional GD adapter])
-])
+dnl The GD adapter is compiled in; it resolves the GD accessor symbol lazily at
+dnl runtime and reports unavailable when GD is not loaded.  It is never on the
+dnl JPEG/PNG decode path, so no GD build-time dependency is required there.
 
 dnl dl is required for dlsym on Linux; macOS provides it in the system runtime.
 case $host_os in

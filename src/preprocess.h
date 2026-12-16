@@ -1,0 +1,48 @@
+/*
+ * Letterbox preprocessing: an owned RGB uint8 HWC ImageBuffer is scaled to the
+ * model input size preserving aspect ratio, padded with the detection-model
+ * gray (114), normalized to 0..1 and laid out NCHW as one continuous float32
+ * buffer.  The recorded geometry is the inverse map used to move model boxes
+ * back to original image pixels.
+ */
+
+#ifndef PHP_ORT_VISION_PREPROCESS_H
+#define PHP_ORT_VISION_PREPROCESS_H
+
+#include <cstdint>
+#include <vector>
+
+#include "image_buffer.h"
+
+namespace ortv {
+
+/* Aspect-preserving resize + padding geometry, kept in model-input pixels. */
+struct LetterboxGeo {
+    int32_t srcW = 0;
+    int32_t srcH = 0;
+    int32_t dstW = 0;
+    int32_t dstH = 0;
+    float scale = 1.0f; /* uniform resize factor, applied to both axes */
+    int32_t padX = 0;   /* left padding in destination canvas */
+    int32_t padY = 0;   /* top padding in destination canvas */
+};
+
+/* Owned normalized NCHW float32 buffer: 1 x 3 x dstH x dstW, channel-major. */
+struct ModelInput {
+    std::vector<float> data;
+    int32_t width = 0;
+    int32_t height = 0;
+    LetterboxGeo geo;
+};
+
+/*
+ * Letterbox `img` to dstW x dstH, pad with gray `pad` (default 114), then
+ * produce the normalized NCHW float32 buffer.  Throws DecodeError on an empty
+ * source or an overflowing target size.
+ */
+ModelInput letterboxRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH,
+                        uint8_t pad = 114);
+
+}  // namespace ortv
+
+#endif  // PHP_ORT_VISION_PREPROCESS_H

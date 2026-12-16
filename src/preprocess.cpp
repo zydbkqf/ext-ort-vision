@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <vector>
 
 #include "vision_error.h"
 
@@ -14,52 +15,142 @@ namespace {
 constexpr int32_t kMaxModelDimension = 4096;
 constexpr size_t kMaxModelPixels = 4096u * 4096u;
 
-void sampleBilinear(const ImageBuffer &img, float sx, float sy,
-                   uint8_t &r, uint8_t &g, uint8_t &b) {
+/* INTER_RESIZE_COEF_SCALE: 1 << 11, matching the OpenCV 8U linear resampler. */
+constexpr int kCoefScale = 1 << 11;
+
+struct ResizeTab {
+    int32_t ofs;
+    int16_t w0;
+    int16_t w1;
+};
+
+inline int32_t floorToInt(float v) {
+    return static_cast<int32_t>(std::floor(v));
+}
+
+/*
+ * Build the per-axis bilinear lookup.  `edgeReset` mirrors the OpenCV generic
+ * horizontal path: an out-of-range edge sample collapses onto the boundary
+ * pixel and its weight is cleared.  The vertical path keeps the raw edge
+ * weight and clips the row pointers at combine time, so the tab is left
+ * unclamped there.
+ */
+void buildAxisTab(int32_t srcLen, int32_t dstLen, bool edgeReset,
+                  std::vector<ResizeTab> &tab) {
+    tab.resize(dstLen);
+    for (int32_t d = 0; d < dstLen; ++d) {
+        float f = (static_cast<float>(d) + 0.5f) *
+                      static_cast<float>(srcLen) / static_cast<float>(dstLen) -
+                  0.5f;
+        int32_t s = floorToInt(f);
+        f -= static_cast<float>(s);
+
+        if (edgeReset) {
+            if (s < 0) {
+                f = 0.0f;
+                s = 0;
+            }
+            if (s >= srcLen - 1) {
+                f = 0.0f;
+                s = srcLen - 1;
+            }
+        }
+
+        tab[d].ofs = s;
+        tab[d].w0 = static_cast<int16_t>(
+            std::lround((1.0f - f) * kCoefScale));
+        tab[d].w1 = static_cast<int16_t>(std::lround(f * kCoefScale));
+    }
+}
+
+void resizeRgbBuffer(const ImageBuffer &img, int32_t dstW, int32_t dstH,
+                     ImageBuffer &out) {
     const int32_t sw = img.width;
     const int32_t sh = img.height;
-    sx = std::clamp(sx, 0.0f, static_cast<float>(sw - 1));
-    sy = std::clamp(sy, 0.0f, static_cast<float>(sh - 1));
+    const int32_t cn = img.channels;
 
-    const int32_t x0 = static_cast<int32_t>(std::floor(sx));
-    const int32_t y0 = static_cast<int32_t>(std::floor(sy));
-    const int32_t x1 = std::min(x0 + 1, sw - 1);
-    const int32_t y1 = std::min(y0 + 1, sh - 1);
-    const float wx = sx - static_cast<float>(x0);
-    const float wy = sy - static_cast<float>(y0);
+    std::vector<ResizeTab> xtab;
+    std::vector<ResizeTab> ytab;
+    buildAxisTab(sw, dstW, true, xtab);
+    buildAxisTab(sh, dstH, false, ytab);
 
-    const uint8_t *p00 = img.pixelAt(x0, y0);
-    const uint8_t *p10 = img.pixelAt(x1, y0);
-    const uint8_t *p01 = img.pixelAt(x0, y1);
-    const uint8_t *p11 = img.pixelAt(x1, y1);
+    /* Horizontal pass: uchar -> int intermediate, source height kept. */
+    std::vector<int32_t> hbuf(static_cast<size_t>(sh) * dstW * cn);
+    for (int32_t y = 0; y < sh; ++y) {
+        const uint8_t *S = img.pixelAt(0, y);
+        int32_t *D = hbuf.data() + static_cast<size_t>(y) * dstW * cn;
+        for (int32_t dx = 0; dx < dstW; ++dx) {
+            const ResizeTab &t = xtab[dx];
+            const int32_t s0 = t.ofs;
+            const int32_t s1 = std::min(s0 + 1, sw - 1);
+            for (int c = 0; c < cn; ++c) {
+                D[dx * cn + c] =
+                    static_cast<int32_t>(S[s0 * cn + c]) * t.w0 +
+                    static_cast<int32_t>(S[s1 * cn + c]) * t.w1;
+            }
+        }
+    }
 
-    const float w00 = (1.0f - wy) * (1.0f - wx);
-    const float w10 = (1.0f - wy) * wx;
-    const float w01 = wy * (1.0f - wx);
-    const float w11 = wy * wx;
+    out.channels = cn;
+    out.rowStride = static_cast<size_t>(dstW) * cn;
+    out.data.reset(new uint8_t[out.rowStride * static_cast<size_t>(dstH)]);
+    out.width = dstW;
+    out.height = dstH;
 
-    r = static_cast<uint8_t>(std::lround(
-        w00 * p00[0] + w10 * p10[0] + w01 * p01[0] + w11 * p11[0]));
-    g = static_cast<uint8_t>(std::lround(
-        w00 * p00[1] + w10 * p10[1] + w01 * p01[1] + w11 * p11[1]));
-    b = static_cast<uint8_t>(std::lround(
-        w00 * p00[2] + w10 * p10[2] + w01 * p01[2] + w11 * p11[2]));
+    /* Vertical pass: int intermediate -> uchar, the OpenCV 8U fixed-point cast. */
+    for (int32_t dy = 0; dy < dstH; ++dy) {
+        const ResizeTab &t = ytab[dy];
+        const int32_t r0 = std::clamp(t.ofs, 0, sh - 1);
+        const int32_t r1 = std::clamp(t.ofs + 1, 0, sh - 1);
+        const int32_t *S0 = hbuf.data() + static_cast<size_t>(r0) * dstW * cn;
+        const int32_t *S1 = hbuf.data() + static_cast<size_t>(r1) * dstW * cn;
+        uint8_t *D = out.pixelAt(0, dy);
+        for (int x = 0; x < dstW * cn; ++x) {
+            int32_t v =
+                ((static_cast<int32_t>(t.w0) * (S0[x] >> 4)) >> 16) +
+                ((static_cast<int32_t>(t.w1) * (S1[x] >> 4)) >> 16) + 2;
+            v >>= 2;
+            D[x] = static_cast<uint8_t>(std::clamp(v, 0, 255));
+        }
+    }
+}
+
+void validateTarget(int32_t dstW, int32_t dstH) {
+    if (dstW <= 0 || dstH <= 0) {
+        throw DecodeError("resize: target size must be positive");
+    }
+    if (dstW > kMaxModelDimension || dstH > kMaxModelDimension) {
+        throw DecodeError("resize: dimension exceeds " +
+                          std::to_string(kMaxModelDimension) + " pixels");
+    }
+    if (static_cast<size_t>(dstW) > std::numeric_limits<size_t>::max() / dstH) {
+        throw DecodeError("resize: target size overflows");
+    }
+    const size_t canvasPixels = static_cast<size_t>(dstW) * dstH;
+    if (canvasPixels > kMaxModelPixels) {
+        throw DecodeError("resize: pixel count exceeds the configured limit");
+    }
 }
 
 }  // namespace
+
+ImageBuffer resizeRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH) {
+    if (img.empty()) {
+        throw DecodeError("resize: source image is empty");
+    }
+    validateTarget(dstW, dstH);
+
+    ImageBuffer out;
+    resizeRgbBuffer(img, dstW, dstH, out);
+    return out;
+}
 
 ModelInput letterboxRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH,
                         int32_t pad) {
     if (img.empty() || img.width <= 0 || img.height <= 0) {
         throw DecodeError("letterbox: source image is empty");
     }
-    if (dstW <= 0 || dstH <= 0) {
-        throw DecodeError("letterbox: target size must be positive");
-    }
-    if (dstW > kMaxModelDimension || dstH > kMaxModelDimension) {
-        throw DecodeError("letterbox: model dimension exceeds " +
-                          std::to_string(kMaxModelDimension) + " pixels");
-    }
+    validateTarget(dstW, dstH);
     if (pad < 0 || pad > 255) {
         throw DecodeError("letterbox: pad must be in 0..255");
     }
@@ -95,28 +186,16 @@ ModelInput letterboxRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH,
     geo.padX = (dstW - rw) / 2;
     geo.padY = (dstH - rh) / 2;
 
-    std::vector<uint8_t> canvas(canvasPixels * 3, static_cast<uint8_t>(pad));
+    ImageBuffer resized;
+    resizeRgbBuffer(img, rw, rh, resized);
 
+    std::vector<uint8_t> canvas(canvasPixels * 3,
+                                static_cast<uint8_t>(pad));
     for (int32_t ry = 0; ry < rh; ++ry) {
-        /* OpenCV INTER_LINEAR half-pixel mapping against the actual resized
-         * ratios: x_s = (x_d + 0.5)/s_x - 0.5. */
-        const float sy =
-            (static_cast<float>(ry) + 0.5f) * static_cast<float>(img.height) /
-                static_cast<float>(rh) -
-            0.5f;
-        for (int32_t rx = 0; rx < rw; ++rx) {
-            const float sx =
-                (static_cast<float>(rx) + 0.5f) * static_cast<float>(img.width) /
-                    static_cast<float>(rw) -
-                0.5f;
-            uint8_t r, g, b;
-            sampleBilinear(img, sx, sy, r, g, b);
-            const size_t dst =
-                (static_cast<size_t>(geo.padY + ry) * dstW + geo.padX + rx) * 3;
-            canvas[dst + 0] = r;
-            canvas[dst + 1] = g;
-            canvas[dst + 2] = b;
-        }
+        const uint8_t *srcRow = resized.pixelAt(0, ry);
+        uint8_t *dstRow = canvas.data() +
+            (static_cast<size_t>(geo.padY + ry) * dstW + geo.padX) * 3;
+        std::memcpy(dstRow, srcRow, static_cast<size_t>(rw) * 3);
     }
 
     out.data.resize(canvasPixels * 3);

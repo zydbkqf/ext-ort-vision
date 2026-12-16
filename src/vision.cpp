@@ -628,6 +628,33 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, letterboxInfo) {
     }
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Detector, resizeRgb) {
+    zval *image_z = nullptr;
+    zend_long w = 0;
+    zend_long h = 0;
+    ZEND_PARSE_PARAMETERS_START(3, 3)
+        Z_PARAM_OBJECT_OF_CLASS(image_z, image_ce)
+        Z_PARAM_LONG(w)
+        Z_PARAM_LONG(h)
+    ZEND_PARSE_PARAMETERS_END();
+
+    auto *self = imageObjectFromZendObject(Z_OBJ_P(image_z));
+    if (self->buffer == nullptr) {
+        throwDecodeError("image is not decoded");
+        RETURN_THROWS();
+    }
+
+    try {
+        ortv::ImageBuffer out = ortv::resizeRgb(
+            *self->buffer, static_cast<int32_t>(w), static_cast<int32_t>(h));
+        RETURN_STRINGL(reinterpret_cast<const char *>(out.data.get()),
+                       out.byteSize());
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Detector, decodeHead) {
     zend_string *bytes = nullptr;
     zval *shape_z = nullptr;
@@ -792,10 +819,18 @@ ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO(arginfo_detector_resize, 0)
+ZEND_ARG_INFO(0, image)
+ZEND_ARG_INFO(0, width)
+ZEND_ARG_INFO(0, height)
+ZEND_END_ARG_INFO()
+
 const zend_function_entry detector_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Detector, detect, arginfo_detector_detect,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Detector, letterboxInfo, arginfo_detector_letterbox,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Detector, resizeRgb, arginfo_detector_resize,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Detector, decodeHead, arginfo_detector_decode_head,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)

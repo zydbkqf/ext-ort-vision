@@ -70,6 +70,7 @@
    <file name="tests/017-letterbox-odd-scale.phpt" role="test"/>
    <file name="tests/018-yolo-head-finite.phpt" role="test"/>
    <file name="tests/019-png-interlace.phpt" role="test"/>
+   <file name="tests/020-resize-linear.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -78,6 +79,7 @@
    <file name="tests/fixtures/exif-orientation.jpg" role="test"/>
    <file name="tests/fixtures/exif-orientation.png" role="test"/>
    <file name="tests/fixtures/generate.py" role="test"/>
+   <file name="tests/fixtures/gen_resize_refs.py" role="test"/>
    <file name="tests/fixtures/gray.jpg" role="test"/>
    <file name="tests/fixtures/gray.png" role="test"/>
    <file name="tests/fixtures/gray16-ramp.png" role="test"/>
@@ -87,6 +89,12 @@
    <file name="tests/fixtures/palette.png" role="test"/>
    <file name="tests/fixtures/rgb.jpg" role="test"/>
    <file name="tests/fixtures/rgba.png" role="test"/>
+   <file name="tests/fixtures/resize-ramp.png" role="test"/>
+   <file name="tests/fixtures/resize-ramp.ref.3x4.bin" role="test"/>
+   <file name="tests/fixtures/resize-blocks.png" role="test"/>
+   <file name="tests/fixtures/resize-blocks.ref.5x5.bin" role="test"/>
+   <file name="tests/fixtures/resize-ramp2.png" role="test"/>
+   <file name="tests/fixtures/resize-ramp2.ref.4x6.bin" role="test"/>
    <file name="tests/fixtures/truncated.png" role="test"/>
    <file name="tests/fixtures/unsupported.bin" role="test"/>
   </dir>

@@ -40,6 +40,14 @@ struct ModelInput {
 };
 
 /*
+ * Resize `img` to dstW x dstH with the OpenCV 8U INTER_LINEAR separable
+ * fixed-point kernel.  Returns an owned RGB uint8 HWC buffer; no padding or
+ * normalization is applied.  Throws DecodeError on an empty source or an
+ * overflowing target size.
+ */
+ImageBuffer resizeRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH);
+
+/*
  * Letterbox `img` to dstW x dstH, pad with gray `pad` (default 114, 0..255),
  * then produce the normalized NCHW float32 buffer.  Throws DecodeError on an
  * empty source, an out-of-range pad, or an overflowing target size.

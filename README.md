@@ -56,11 +56,16 @@ of the matching PHP build and load it after the core extension.
 
 The letterbox step keeps the source aspect ratio, centres the padding and maps
 the detections back through the same scale and padding (the geometry and output
-coordinates are exact). The resize itself uses an OpenCV `INTER_LINEAR`
-half-pixel mapping with float bilinear weights and round-to-nearest per channel.
-It approximates OpenCV's 8-bit resize; near rounding boundaries a pixel channel
-may differ by up to 1 LSB from the OpenCV output. Pixel-level OpenCV parity is
-not asserted by the PHPT suite.
+coordinates are exact). The resize follows OpenCV's 8-bit `INTER_LINEAR`
+separable fixed-point bilinear pipeline: a half-pixel mapping, 11-bit fixed
+coefficients, a horizontal `uchar -> int` intermediate pass and a vertical
+`int -> uchar` fixed-point cast. `tests/020-resize-linear.phpt` compares the
+output byte-for-byte against committed OpenCV reference fixtures.
+
+On smooth and block-structured inputs the resampler matches OpenCV bit-exactly.
+On high-frequency or near-noise content a channel may still differ by up to
+1 LSB at a rounding boundary; the test fixtures cover the smooth/structured
+cases rather than locking that boundary tolerance.
 
 ## Platforms
 

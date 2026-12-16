@@ -13,6 +13,9 @@
 | `exif-orientation.jpg` | 4×2 灰度 JPEG，EXIF Orientation 6，解码后为 2×4 |
 | `exif-orientation.png` | 4×2 RGB PNG，eXIf chunk Orientation 6，解码后为 2×4 |
 | `odd-size.png` | 37×29 RGB PNG，非整数 letterbox scale 的几何回归探针 |
+| `resize-ramp.png` / `resize-ramp.ref.3x4.bin` | 5×5 斜坡 RGB 与 OpenCV 3×4 双线性参考，020 逐像素比对 |
+| `resize-blocks.png` / `resize-blocks.ref.5x5.bin` | 6×4 色块 RGB 与 OpenCV 5×5 参考，含锐边过渡 |
+| `resize-ramp2.png` / `resize-ramp2.ref.4x6.bin` | 7×5 斜坡 RGB 与 OpenCV 4×6 非均匀缩放参考 |
 | `cmyk.jpg` | CMYK JPEG，v1 明确拒绝 |
 | `truncated.png` | 流被截断的 PNG，解码失败且不留下半初始化 Image |
 | `oversized.png` | 20000×2 调色板 PNG，触发尺寸上限拒绝 |
@@ -22,6 +25,10 @@
 二进制由 `generate.py` 重新生成（JPEG 编码依赖 ImageMagick `magick`，PNG/字节 fixture 用 Python `zlib`/`struct`）：
 
     python3 tests/fixtures/generate.py
+
+resize 参考字节由 `gen_resize_refs.py` 用 OpenCV `INTER_LINEAR` 生成，需要 `opencv-python`，仅维护者刷新夹具时运行：
+
+    python3 tests/fixtures/gen_resize_refs.py
 
 EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8 会交换宽高。
 

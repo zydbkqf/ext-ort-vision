@@ -1,0 +1,55 @@
+{
+    "name": "zydbkqf/ext-ort-vision",
+    "type": "php-ext",
+    "description": "Vision preprocessing and detection adapter for the ONNX Runtime PHP extension: JPEG/PNG decode, letterbox resize, YOLO head decode and NMS on top of ext-onnxruntime.",
+    "keywords": [
+        "onnx",
+        "onnxruntime",
+        "vision",
+        "image",
+        "jpeg",
+        "png",
+        "yolo",
+        "object-detection"
+    ],
+    "license": "MIT",
+    "homepage": "https://github.com/zydbkqf/ext-ort-vision",
+    "authors": [
+        {
+            "name": "Denis Cheung",
+            "email": "zydbkqf@gmail.com"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/zydbkqf/ext-ort-vision/issues",
+        "source": "https://github.com/zydbkqf/ext-ort-vision"
+    },
+    "require": {
+        "php": ">=8.0 <8.7",
+        "ext-onnxruntime": "*"
+    },
+    "replace": {
+        "ext-ort-vision": "*"
+    },
+    "php-ext": {
+        "extension-name": "ort_vision",
+        "support-zts": true,
+        "support-nts": true,
+        "os-families": [
+            "linux",
+            "darwin",
+            "windows"
+        ],
+        "download-url-method": [
+            "pre-packaged-binary",
+            "composer-default"
+        ],
+        "configure-options": [
+            {
+                "name": "with-ort-vision-gd",
+                "description": "Enable the optional GD input adapter (JPEG/PNG self-decode path does not depend on it)",
+                "needs-value": false
+            }
+        ]
+    }
+}

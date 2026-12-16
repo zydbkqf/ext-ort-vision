@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package packagerversion="1.10.13" version="2.0"
+ xmlns="http://pear.php.net/dtd/package-2.0"
+ xmlns:tasks="http://pear.php.net/dtd/tasks-1.0"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://pear.php.net/dtd/tasks-1.0 http://pear.php.net/dtd/tasks-1.0.xsd http://pear.php.net/dtd/package-2.0 http://pear.php.net/dtd/package-2.0.xsd">
+ <name>ort_vision</name>
+ <channel>pecl.php.net</channel>
+ <summary>Vision decode, letterbox preprocessing and YOLO detection adapter for the ONNX Runtime PHP extension</summary>
+ <description>Zend C++ satellite extension that decodes JPEG/PNG images into an owned RGB buffer, applies letterbox resize and NCHW normalisation, runs inference through the ext-onnxruntime core ABI, and decodes the YOLO head with class-aware NMS and inverse letterbox coordinate mapping. The GD input adapter is optional; the JPEG/PNG self-decode path does not depend on it.</description>
+ <lead>
+  <name>Denis Cheung</name>
+  <user>denischeung</user>
+  <email>denischeung@users.noreply.github.com</email>
+  <active>yes</active>
+ </lead>
+ <date>2026-12-16</date>
+ <version>
+  <release>0.1.1</release>
+  <api>0.1.0</api>
+ </version>
+ <stability>
+  <release>beta</release>
+  <api>beta</api>
+ </stability>
+ <license uri="https://opensource.org/licenses/MIT">MIT</license>
+<notes>0.1.1 is the first vision adapter release on top of ext-onnxruntime. It ships the Image decoder (JPEG/PNG, stream and optional GD input), the letterbox preprocessing into a normalised NCHW float32 buffer, the core ABI inference bridge, and the YOLOv11n head decode (class-aware NMS, inverse letterbox mapping, DetectionResult value objects). EXIF orientation (JPEG APP1 and PNG eXIf) is applied at decode time; 16-bit PNG reduces to the high byte; alpha flattens onto black; CMYK JPEG and oversized pixel/byte budgets are rejected. The real YOLO model fixture and natural-photo sample are not packaged; the PHPTs skip when they are absent.</notes>
+ <contents>
+  <dir name="/">
+   <file name="config.m4" role="src"/>
+   <file name="composer.json" role="doc"/>
+   <file name="LICENSE" role="doc"/>
+   <file name="NOTICE" role="doc"/>
+   <file name="src/core_bridge.cpp" role="src"/>
+   <file name="src/core_bridge.h" role="src"/>
+   <file name="src/decoder.cpp" role="src"/>
+   <file name="src/decoder.h" role="src"/>
+   <file name="src/detection.cpp" role="src"/>
+   <file name="src/detection.h" role="src"/>
+   <file name="src/exif_orientation.cpp" role="src"/>
+   <file name="src/exif_orientation.h" role="src"/>
+   <file name="src/gd_adapter.cpp" role="src"/>
+   <file name="src/gd_adapter.h" role="src"/>
+   <file name="src/image_buffer.cpp" role="src"/>
+   <file name="src/image_buffer.h" role="src"/>
+   <file name="src/jpeg_decoder.cpp" role="src"/>
+   <file name="src/jpeg_decoder.h" role="src"/>
+   <file name="src/php_ort_vision.h" role="src"/>
+   <file name="src/png_decoder.cpp" role="src"/>
+   <file name="src/png_decoder.h" role="src"/>
+   <file name="src/preprocess.cpp" role="src"/>
+   <file name="src/preprocess.h" role="src"/>
+   <file name="src/vision.cpp" role="src"/>
+   <file name="src/vision_error.h" role="src"/>
+   <file name="tests/001-jpeg-decode.phpt" role="test"/>
+   <file name="tests/002-png-decode.phpt" role="test"/>
+   <file name="tests/003-png-alpha.phpt" role="test"/>
+   <file name="tests/004-exif-orientation.phpt" role="test"/>
+   <file name="tests/005-decode-rejection.phpt" role="test"/>
+   <file name="tests/006-stream-input.phpt" role="test"/>
+   <file name="tests/007-gd-adapter.phpt" role="test"/>
+   <file name="tests/008-png-16bit.phpt" role="test"/>
+   <file name="tests/011-detector-letterbox.phpt" role="test"/>
+   <file name="tests/012-detector-decode-head.phpt" role="test"/>
+   <file name="tests/013-detector-end-to-end.phpt" role="test"/>
+   <file name="tests/014-detector-natural-photo.phpt" role="test"/>
+   <file name="tests/015-png-exif-orientation.phpt" role="test"/>
+   <file name="tests/016-decode-limits.phpt" role="test"/>
+   <file name="tests/017-letterbox-odd-scale.phpt" role="test"/>
+   <file name="tests/fixtures/README.md" role="test"/>
+   <file name="tests/fixtures/cmyk.jpg" role="test"/>
+   <file name="tests/fixtures/exif-orientation.jpg" role="test"/>
+   <file name="tests/fixtures/exif-orientation.png" role="test"/>
+   <file name="tests/fixtures/generate.py" role="test"/>
+   <file name="tests/fixtures/gray.jpg" role="test"/>
+   <file name="tests/fixtures/gray.png" role="test"/>
+   <file name="tests/fixtures/gray16-ramp.png" role="test"/>
+   <file name="tests/fixtures/odd-size.png" role="test"/>
+   <file name="tests/fixtures/oversized-pixels.png" role="test"/>
+   <file name="tests/fixtures/oversized.png" role="test"/>
+   <file name="tests/fixtures/palette.png" role="test"/>
+   <file name="tests/fixtures/rgb.jpg" role="test"/>
+   <file name="tests/fixtures/rgba.png" role="test"/>
+   <file name="tests/fixtures/truncated.png" role="test"/>
+   <file name="tests/fixtures/unsupported.bin" role="test"/>
+  </dir>
+ </contents>
+ <dependencies>
+  <required>
+   <php>
+    <min>8.0.0</min>
+    <max>8.99.99</max>
+   </php>
+   <pearinstaller>
+    <min>1.10.0</min>
+   </pearinstaller>
+   <ext>
+    <name>onnxruntime</name>
+    <min>0.4.0</min>
+   </ext>
+  </required>
+ </dependencies>
+ <providesextension>ort_vision</providesextension>
+ <extsrcrelease/>
+</package>

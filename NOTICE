@@ -1,0 +1,33 @@
+PHP ONNX Runtime Vision Extension
+Copyright (c) 2026 Denis Cheung and contributors
+
+This project is licensed under the MIT License. See LICENSE.
+
+Third-party software
+-------------------
+
+This extension decodes images through the system image libraries; it does not
+bundle their sources or binaries in the source package. Users obtain these
+libraries separately at build time (pkg-config: libjpeg, libpng).
+
+libjpeg-turbo
+- JPEG decode (EXIF Orientation is applied by this extension, not by libjpeg-turbo).
+- License: BSD-style (libjpeg-turbo / IJG terms).
+- Upstream: https://github.com/libjpeg-turbo/libjpeg-turbo
+
+libpng
+- PNG decode; the eXIf chunk Orientation is applied by this extension.
+- License: libpng license (permissive).
+- Upstream: https://github.com/pnggroup/libpng
+
+zlib
+- PNG decompression dependency, pulled in by libpng.
+- License: zlib license.
+- Upstream: https://github.com/madler/zlib
+
+If you redistribute an extension binary linked against these libraries, include
+the applicable license texts and notices from the distribution you obtained, in
+addition to this LICENSE and NOTICE.
+
+ONNX Runtime (provided by the ext-onnxruntime core extension) is not bundled
+here; see the core extension's NOTICE for its third-party notices.

@@ -40,6 +40,11 @@ void jpegErrorExit(j_common_ptr cinfo) {
     longjmp(sess->jump, 1);
 }
 
+/* Expected decode rejections must not print to stderr; the failure message is
+ * formatted into `sess->message` by error_exit. */
+void jpegSuppressMessage(j_common_ptr /*cinfo*/) {
+}
+
 /*
  * POD-only locals.  All mutable decoder state lives in `sess`; references to
  * `out`/`limits` are borrowed and not owned here.  Returns 0 on success,
@@ -50,6 +55,7 @@ int jpegSessionRun(JpegSession *sess, const uint8_t *bytes, size_t length,
                    int &orientation) {
     sess->cinfo.err = jpeg_std_error(&sess->err);
     sess->err.error_exit = jpegErrorExit;
+    sess->err.output_message = jpegSuppressMessage;
     sess->cinfo.client_data = sess;
 
     if (setjmp(sess->jump)) {

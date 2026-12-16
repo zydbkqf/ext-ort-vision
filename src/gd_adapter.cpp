@@ -1,5 +1,7 @@
 #include "gd_adapter.h"
 
+#if defined(HAVE_PHP_GD_HEADER)
+
 #include <cstring>
 #include <dlfcn.h>
 
@@ -125,3 +127,23 @@ void decodeFromGd(zval *gdObject, const DecodeLimits &limits, ImageBuffer &out) 
 }
 
 }  // namespace ortv
+
+#else
+
+#include "vision_error.h"
+
+namespace ortv {
+
+/* Stub compiled when the PHP bundled GD development header is absent.  The
+ * JPEG/PNG self-decode path does not depend on GD; fromGd reports unavailable. */
+bool gdAdapterAvailable() {
+    return false;
+}
+
+void decodeFromGd(zval *, const DecodeLimits &, ImageBuffer &) {
+    throw DecodeError("GD adapter unavailable: built without GD development headers");
+}
+
+}  // namespace ortv
+
+#endif

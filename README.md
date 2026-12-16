@@ -37,7 +37,10 @@ instead of failing at load time.
 
 The GD adapter (`Image::fromGd`) needs the PHP **GD** extension loaded at
 runtime; it is resolved lazily and reports unavailable otherwise. GD is never a
-precondition for the JPEG/PNG self-decode path.
+precondition for the JPEG/PNG self-decode path. The adapter reads PHP bundled
+GD internals, so it is compiled only when the bundled GD development header
+(`ext/gd/libgd/gd.h`) is present; otherwise a stub is built and `fromGd` reports
+unavailable.
 
 ## Build
 

@@ -55,9 +55,14 @@ dnl dirs.  A missing -I path is harmless to the compiler.
 PHP_ADD_INCLUDE([$abs_srcdir/../ext-onnxruntime/include])
 PHP_ADD_INCLUDE([$abs_srcdir/ext-onnxruntime/include])
 
-dnl The GD adapter is compiled in; it resolves the GD accessor symbol lazily at
-dnl runtime and reports unavailable when GD is not loaded.  It is never on the
-dnl JPEG/PNG decode path, so no GD build-time dependency is required there.
+dnl The GD adapter reads PHP bundled GD internals and needs the bundled gd.h
+dnl development header.  When that header is absent the file compiles a stub
+dnl that reports unavailable; the JPEG/PNG self-decode path must not depend on
+dnl GD headers.  The adapter still resolves its accessor symbol lazily at runtime.
+PHP_GD_HEADER="$(php-config --include-dir)/ext/gd/libgd/gd.h"
+if test -f "$PHP_GD_HEADER"; then
+  AC_DEFINE([HAVE_PHP_GD_HEADER], [1], [PHP bundled GD development header present])
+fi
 
 dnl dl is required for dlsym on Linux; macOS provides it in the system runtime.
 case $host_os in

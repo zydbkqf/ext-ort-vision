@@ -139,24 +139,29 @@ bool readCoreOutput(const php_ort_core_api_v1 *api, php_ort_tensor_t tensor,
 }
 
 void ensureResolved() {
-    if (g_resolved) {
+    /* A successful, valid resolution is cached for the process lifetime.  A
+     * failure is not cached: leave the state unresolved so a later call retries
+     * the lookup instead of sticking with an unrecoverable unavailable state. */
+    if (g_resolved && g_valid) {
         return;
     }
-    g_resolved = true;
     g_api = nullptr;
     g_valid = false;
+    g_tier = CoreTier::Unavailable;
 
     void *sym = resolveEntry();
     if (sym == nullptr) {
+        g_resolved = false;
         return;
     }
     auto entry = reinterpret_cast<core_entry_fn>(sym);
     g_api = entry();
     if (g_api == nullptr) {
-        g_tier = CoreTier::Unavailable;
+        g_resolved = false;
         return;
     }
     g_valid = validateApi(g_api);
+    g_resolved = g_valid;
 }
 
 }  // namespace

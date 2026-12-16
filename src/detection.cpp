@@ -1,6 +1,7 @@
 #include "detection.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace ortv {
@@ -51,6 +52,14 @@ DetectionResult decodeYoloHead(const float *head, size_t anchors,
         const float w = head[2 * anchors + a];
         const float h = head[3 * anchors + a];
 
+        /* Drop anchors whose box geometry is non-finite or degenerate instead
+         * of letting NaN/Inf reach the clamp and the result set. */
+        if (!std::isfinite(cx) || !std::isfinite(cy) ||
+            !std::isfinite(w) || !std::isfinite(h) ||
+            w <= 0.0f || h <= 0.0f) {
+            continue;
+        }
+
         float bestScore = std::numeric_limits<float>::lowest();
         int32_t bestClass = 0;
         for (int32_t c = 0; c < numClasses; ++c) {
@@ -60,7 +69,7 @@ DetectionResult decodeYoloHead(const float *head, size_t anchors,
                 bestClass = c;
             }
         }
-        if (bestScore < confThresh) {
+        if (!std::isfinite(bestScore) || bestScore < confThresh) {
             continue;
         }
 

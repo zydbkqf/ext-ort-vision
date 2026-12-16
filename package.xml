@@ -68,6 +68,8 @@
    <file name="tests/015-png-exif-orientation.phpt" role="test"/>
    <file name="tests/016-decode-limits.phpt" role="test"/>
    <file name="tests/017-letterbox-odd-scale.phpt" role="test"/>
+   <file name="tests/018-yolo-head-finite.phpt" role="test"/>
+   <file name="tests/019-png-interlace.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

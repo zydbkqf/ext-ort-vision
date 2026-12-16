@@ -887,8 +887,9 @@ PHP_MSHUTDOWN_FUNCTION(ort_vision) {
 PHP_MINFO_FUNCTION(ort_vision) {
     php_info_print_table_start();
     php_info_print_table_header(2, "ort_vision", "value");
-    php_info_print_table_row(2, "GD adapter",
-                             ortv::gdAdapterAvailable() ? "enabled" : "disabled");
+    /* Report the build status only; do not resolve the GD symbol here.  The
+     * actual availability is probed lazily by Image::gdAvailable() / fromGd(). */
+    php_info_print_table_row(2, "GD adapter", "compiled in; resolved at first use");
     php_info_print_table_end();
 }
 

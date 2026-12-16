@@ -50,6 +50,26 @@ void pngReadFn(png_structrp png, png_bytep out, png_size_t count) {
     reader->remaining -= count;
 }
 
+/*
+ * C++ exception cleanup only.  Armed after both libpng structs exist; the
+ * destructor releases them on a normal C++ unwind.  A libpng longjmp jumps
+ * over this destructor, and the setjmp handler destroys the structs itself.
+ */
+struct PngReadGuard {
+    png_structrp *png;
+    png_infop *info;
+    bool armed;
+
+    ~PngReadGuard() {
+        if (armed) {
+            png_destroy_read_struct(png, info, nullptr);
+        }
+    }
+
+    PngReadGuard(const PngReadGuard &) = delete;
+    PngReadGuard &operator=(const PngReadGuard &) = delete;
+};
+
 }  // namespace
 
 void decodePng(const uint8_t *bytes, size_t length,
@@ -74,6 +94,7 @@ void decodePng(const uint8_t *bytes, size_t length,
         png_destroy_read_struct(&png, &info, nullptr);
         throw DecodeError("PNG decode failed: " + std::string(perr.message));
     }
+    PngReadGuard guard{&png, &info, true};
 
     png_set_read_fn(png, &reader, pngReadFn);
 
@@ -102,29 +123,40 @@ void decodePng(const uint8_t *bytes, size_t length,
 
     const int32_t width = static_cast<int32_t>(png_get_image_width(png, info));
     const int32_t height = static_cast<int32_t>(png_get_image_height(png, info));
-    const int colorType = png_get_color_type(png, info);
 
-    /* After palette/gray expansion the sample layout is RGB (+alpha).  The
-     * transformed channel count is derived from the original color type and the
-     * tRNS chunk; png_get_channels() reports the pre-transform layout. */
-    bool hasAlpha = (colorType & PNG_COLOR_MASK_ALPHA) != 0;
-    if (!hasAlpha) {
-        png_bytep trnsTable = nullptr;
-        int trnsCount = 0;
-        png_color_16p trnsColor = nullptr;
-        if (png_get_tRNS(png, info, &trnsTable, &trnsCount, &trnsColor) &
-            PNG_INFO_tRNS) {
-            hasAlpha = true;
-        }
+    /* Adam7 interlace needs a per-pass row read; the single-pass loop below
+     * cannot reconstruct it, so reject it explicitly instead of producing
+     * wrong pixels. */
+    if (png_get_interlace_type(png, info) != PNG_INTERLACE_NONE) {
+        throw DecodeError("interlaced PNG is not supported by v1");
     }
-    const int channels = hasAlpha ? 4 : 3;
+
+    /* Recompute the post-transform layout and validate it against what the
+     * row reader assumes: 8-bit, RGB or RGBA, one row per width*channels. */
+    png_read_update_info(png, info);
+    const int bitDepth = png_get_bit_depth(png, info);
+    const int channels = png_get_channels(png, info);
+    const png_size_t rowbytes = png_get_rowbytes(png, info);
+
+    if (bitDepth != 8) {
+        throw DecodeError("PNG bit depth must expand to 8-bit; got " +
+                          std::to_string(bitDepth));
+    }
+    if (channels != 3 && channels != 4) {
+        throw DecodeError("PNG channel layout must be RGB or RGBA; got " +
+                          std::to_string(channels));
+    }
+    const png_size_t expectedRow =
+        static_cast<png_size_t>(width) * static_cast<png_size_t>(channels);
+    if (rowbytes != expectedRow) {
+        throw DecodeError("PNG row size does not match width and channels");
+    }
 
     out.allocate(width, height, limits, "PNG");
 
     perr.row = static_cast<png_bytep>(
-        std::malloc(static_cast<size_t>(width) * channels * sizeof(png_byte)));
+        std::malloc(expectedRow * sizeof(png_byte)));
     if (perr.row == nullptr) {
-        png_destroy_read_struct(&png, &info, nullptr);
         throw DecodeError("out of memory allocating PNG scanline");
     }
     png_bytep rowPointer = perr.row;
@@ -147,7 +179,6 @@ void decodePng(const uint8_t *bytes, size_t length,
     std::free(perr.row);
     perr.row = nullptr;
     png_read_end(png, info);
-    png_destroy_read_struct(&png, &info, nullptr);
 
     applyOrientation(out, orientation);
 }

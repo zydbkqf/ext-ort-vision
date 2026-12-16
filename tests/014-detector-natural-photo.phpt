@@ -37,6 +37,40 @@ echo 'model=', $result->modelWidth(), 'x', $result->modelHeight(), "\n";
 echo 'in-bounds=', $inBounds ? 'yes' : 'no', "\n";
 echo 'scores-ok=', $scoresOk ? 'yes' : 'no', "\n";
 echo 'has-detection=', count($detections) > 0 ? 'yes' : 'no', "\n";
+
+// Stability: running the same fixed image again must keep the same detection
+// count, classes and near-identical geometry; guards against a silent parse
+// offset between runs.
+$signature = function (array $ds) {
+    $rows = [];
+    foreach ($ds as $d) {
+        $rows[] = [
+            $d->classId(),
+            round($d->x1(), 3), round($d->y1(), 3),
+            round($d->x2(), 3), round($d->y2(), 3),
+            round($d->score(), 4),
+        ];
+    }
+    usort($rows, fn($p, $q) => $p[0] <=> $q[0] ?: $p[1] <=> $q[1]);
+    return $rows;
+};
+
+$repeat = Detector::detect($session, $image, ['conf' => 0.25, 'iou' => 0.45]);
+$first = $signature($detections);
+$second = $signature($repeat->detections());
+$stable = count($first) === count($second);
+if ($stable) {
+    foreach ($first as $i => $row) {
+        $other = $second[$i];
+        if ($row[0] !== $other[0] ||
+            abs($row[1] - $other[1]) > 1.0 || abs($row[2] - $other[2]) > 1.0 ||
+            abs($row[3] - $other[3]) > 1.0 || abs($row[4] - $other[4]) > 1.0 ||
+            abs($row[5] - $other[5]) > 0.001) {
+            $stable = false;
+        }
+    }
+}
+echo 'stable=', $stable ? 'yes' : 'no', "\n";
 ?>
 --EXPECT--
 source-match=yes
@@ -44,3 +78,4 @@ model=640x640
 in-bounds=yes
 scores-ok=yes
 has-detection=yes
+stable=yes

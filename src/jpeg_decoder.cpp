@@ -37,6 +37,26 @@ void jpegErrorExit(j_common_ptr cinfo) {
     longjmp(err->jump, 1);
 }
 
+/*
+ * C++ exception cleanup only.  The guard is armed after the decompressor has
+ * been created; its destructor releases it on a normal C++ unwind.  A libjpeg
+ * longjmp does not run this destructor (it jumps over it), and the setjmp
+ * handler destroys the decompressor itself when `created` is set.
+ */
+struct JpegDecompressGuard {
+    jpeg_decompress_struct *cinfo;
+    bool armed;
+
+    ~JpegDecompressGuard() {
+        if (armed) {
+            jpeg_destroy_decompress(cinfo);
+        }
+    }
+
+    JpegDecompressGuard(const JpegDecompressGuard &) = delete;
+    JpegDecompressGuard &operator=(const JpegDecompressGuard &) = delete;
+};
+
 }  // namespace
 
 void decodeJpeg(const uint8_t *bytes, size_t length,
@@ -44,28 +64,34 @@ void decodeJpeg(const uint8_t *bytes, size_t length,
     jpeg_decompress_struct cinfo;
     JpegError jerr;
     jerr.row = nullptr;
+    bool created = false;
     cinfo.err = jpeg_std_error(&jerr.pub);
     jerr.pub.error_exit = jpegErrorExit;
 
-    jpeg_create_decompress(&cinfo);
-
+    /* Establish the jump target before create_decompress: initialisation itself
+     * can report an error through error_exit, at which point there is no valid
+     * cinfo to destroy. */
     if (setjmp(jerr.jump)) {
-        jpeg_destroy_decompress(&cinfo);
+        if (created) {
+            jpeg_destroy_decompress(&cinfo);
+        }
         throw DecodeError("JPEG decode failed: " + std::string(jerr.message));
     }
+
+    jpeg_create_decompress(&cinfo);
+    created = true;
+    JpegDecompressGuard guard{&cinfo, true};
 
     /* Keep the APP1 (EXIF) segment so the orientation tag can be read. */
     jpeg_save_markers(&cinfo, JPEG_APP0 + 1, 0xFFFF);
     jpeg_mem_src(&cinfo, bytes, static_cast<unsigned long>(length));
 
     if (jpeg_read_header(&cinfo, TRUE) != JPEG_HEADER_OK) {
-        jpeg_destroy_decompress(&cinfo);
         throw DecodeError("not a valid JPEG header");
     }
 
     if (cinfo.jpeg_color_space == JCS_CMYK ||
         cinfo.jpeg_color_space == JCS_YCCK) {
-        jpeg_destroy_decompress(&cinfo);
         throw DecodeError("CMYK / YCCK JPEG is not supported by v1");
     }
 
@@ -96,8 +122,6 @@ void decodeJpeg(const uint8_t *bytes, size_t length,
     jerr.row = static_cast<JSAMPLE *>(
         std::malloc(static_cast<size_t>(width) * srcChannels * sizeof(JSAMPLE)));
     if (jerr.row == nullptr) {
-        jpeg_finish_decompress(&cinfo);
-        jpeg_destroy_decompress(&cinfo);
         throw DecodeError("out of memory allocating JPEG scanline");
     }
     JSAMPROW rowPointer = jerr.row;
@@ -122,7 +146,6 @@ void decodeJpeg(const uint8_t *bytes, size_t length,
     std::free(jerr.row);
     jerr.row = nullptr;
     jpeg_finish_decompress(&cinfo);
-    jpeg_destroy_decompress(&cinfo);
 
     applyOrientation(out, orientation);
 }

@@ -12,7 +12,9 @@ instead of failing at load time.
 ## Requirements
 
 - PHP **8.0 – 8.6** (ZTS or NTS); PHP 8.7 and newer are not claimed until their
-  Zend ABI is verified.
+  Zend ABI is verified. The declared range is 8.0–8.6; only 8.6 has been built
+  and run through the PHPT suite locally, and the older 8.0–8.5 builds are
+  covered by the declared range until the CI version matrix is in place.
 - `phpize` / `php-config` from the same PHP installation that will load the
   module.
 - A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux).
@@ -49,6 +51,16 @@ The core public header is taken from the sibling core checkout
 (`../ext-onnxruntime/include`) when it has not been installed into the PHP
 include tree. Install the built `modules/ort_vision.so` into the `extension_dir`
 of the matching PHP build and load it after the core extension.
+
+## Preprocessing compatibility
+
+The letterbox step keeps the source aspect ratio, centres the padding and maps
+the detections back through the same scale and padding (the geometry and output
+coordinates are exact). The resize itself uses an OpenCV `INTER_LINEAR`
+half-pixel mapping with float bilinear weights and round-to-nearest per channel.
+It approximates OpenCV's 8-bit resize; near rounding boundaries a pixel channel
+may differ by up to 1 LSB from the OpenCV output. Pixel-level OpenCV parity is
+not asserted by the PHPT suite.
 
 ## Platforms
 

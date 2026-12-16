@@ -12,7 +12,18 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CORE_ROOT="${CORE_ROOT:-$ROOT/../ext-onnxruntime}"
+# The sibling core checkout may sit beside this extension (local spike) or
+# inside the vision checkout (CI nested checkout); pick whichever has the built
+# module, unless CORE_ROOT is forced explicitly.
+if [[ -z "${CORE_ROOT:-}" ]]; then
+  for cand in "$ROOT/../ext-onnxruntime" "$ROOT/ext-onnxruntime"; do
+    if [[ -f "$cand/modules/onnxruntime.so" ]]; then
+      CORE_ROOT="$cand"
+      break
+    fi
+  done
+  CORE_ROOT="${CORE_ROOT:-$ROOT/../ext-onnxruntime}"
+fi
 JOBS="${JOBS:-8}"
 
 PHP_BIN="${PHP_BIN:-php}"

@@ -96,3 +96,33 @@ EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8
 - 也可用环境变量 `ORT_VISION_FACE_MODEL` / `ORT_VISION_EMBED_MODEL` 指向任意路径，运行
   dev 专用脚本 `dev/accept-embed.php`。验收断言会话可加载、向量有限且归一化、同图重复跑确定性
   一致；人脸分支另核对同图余弦高于 SFace 阈值。
+
+## 真实 PP-OCRv4/v5/v6 权重（不打包）
+
+训练权重与字典不进仓库、不进分发包；`052`/`053`/`054` 在夹具缺失时自动 SKIP。三组共用
+样本 `ocr-sample.jpg`（323×430 JPEG，电商促销图），SHA-256
+`b94c1bf68af9ceb3c550b86931d7b48d4181c26c9f5ace2492e64042f36a02ca`。权重为本地放置的
+PaddleOCR/RapidOCR ONNX 导出，可复现下载源待补；下列 SHA 用于核对本地夹具未被调换。
+
+统一契约：det 输入 `[1,3,H,W]` 动态宽高、输出 DB 概率图 `[1,1,H,W]`；rec 输入 `[1,3,48,W]`、
+输出 `[1,T,C]`，CTC 字典布局 `[blank, ...dict, " "]`（`C = dict + 2`）；归一化 /255、mean/std
+0.5；blank 索引 0。
+
+- `ocr-v4/`：det 640×640，cls 196×48 角度分类器。charset 6623。
+  - `det.onnx` `d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9`
+  - `rec.onnx` `48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b`
+  - `cls.onnx` `e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c`
+  - `dict.txt` `28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7`
+- `ocr-v5/`：det 960×960，cls 固定 80×160。charset 18383。
+  - `det.onnx` `4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae`
+  - `rec.onnx` `5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5`
+  - `cls.onnx` `54379ae5174d026780215fc748a7f31910dee36818e63d49e17dc598ecc82df7`
+  - `dict.txt` `d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b`
+- `ocr-v6/`：det 480×480，无角度分类器。charset 6904。
+  - `det.onnx` `f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5`
+  - `rec.onnx` `e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b`
+  - `dict.txt` `c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd`
+
+`052`/`053`/`054` 断言：区域与文本框落在图内、分数有限且在 `[0,1]`、旋转仅 `0/180`、主文本行
+「强力去污符合国标」被识别、同图重复跑文本确定性一致。det 输入尺寸随版本/档位不同，必须按模型
+导出值传 `modelW/modelH`，不写死 640。

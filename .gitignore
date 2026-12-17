@@ -83,6 +83,13 @@
 /tests/fixtures/face_amy2.png
 /tests/fixtures/face_bern1.png
 
+# Real PP-OCRv4/v5/v6 det/rec/cls weights and dicts (third-party, not packaged);
+# the OCR acceptance PHPTs SKIP when they are absent.
+/tests/fixtures/ocr-v4/
+/tests/fixtures/ocr-v5/
+/tests/fixtures/ocr-v6/
+/tests/fixtures/ocr-sample.jpg
+
 # Editor / autoconf backup tilde files
 *~
 

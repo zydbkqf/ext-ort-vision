@@ -130,6 +130,9 @@
   <file name="tests/049-face-detect-session.phpt" role="test"/>
   <file name="tests/050-face-detect-real.phpt" role="test"/>
   <file name="tests/051-face-detect-recognize-real.phpt" role="test"/>
+  <file name="tests/052-ocr-ppocrv4-real.phpt" role="test"/>
+  <file name="tests/053-ocr-ppocrv5-real.phpt" role="test"/>
+  <file name="tests/054-ocr-ppocrv6-real.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

@@ -26,6 +26,7 @@ extern "C" {
 #include "core_bridge.h"
 #include "preprocess.h"
 #include "detection.h"
+#include "recognition.h"
 #include "vision_error.h"
 
 namespace {
@@ -33,6 +34,7 @@ namespace {
 zend_class_entry *image_ce = nullptr;
 zend_class_entry *detection_ce = nullptr;
 zend_class_entry *detection_result_ce = nullptr;
+zend_class_entry *ocr_ce = nullptr;
 zend_class_entry *decode_exception_ce = nullptr;
 zend_object_handlers image_handlers;
 zend_object_handlers detection_handlers;
@@ -746,6 +748,94 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, decodeHead) {
     }
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Ocr, decodeRecognitionHead) {
+    zend_string *bytes = nullptr;
+    zval *shape_z = nullptr;
+    zval *charset_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(3, 4)
+        Z_PARAM_STR(bytes)
+        Z_PARAM_ARRAY(shape_z)
+        Z_PARAM_ARRAY(charset_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> shape;
+    std::string error;
+    if (!parseShape(shape_z, shape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    int64_t steps = 0;
+    int64_t classes = 0;
+    if (shape.size() == 3 && shape[0] == 1) {
+        steps = shape[1];
+        classes = shape[2];
+    } else if (shape.size() == 2) {
+        steps = shape[0];
+        classes = shape[1];
+    } else {
+        throwDecodeError("recognition head shape must be [1, T, C] or [T, C]");
+        RETURN_THROWS();
+    }
+    if (steps <= 0 || classes <= 0) {
+        throwDecodeError("recognition head axes must be positive");
+        RETURN_THROWS();
+    }
+
+    if (ZSTR_LEN(bytes) % sizeof(float) != 0) {
+        throwDecodeError("head byte size is not a whole number of float32");
+        RETURN_THROWS();
+    }
+    const size_t floats = ZSTR_LEN(bytes) / sizeof(float);
+    if (floats != static_cast<size_t>(steps) * static_cast<size_t>(classes)) {
+        throwDecodeError("head byte size does not match shape");
+        RETURN_THROWS();
+    }
+
+    std::vector<std::string> charset;
+    zval *entry;
+    ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(charset_z), entry) {
+        if (Z_TYPE_P(entry) != IS_STRING) {
+            throwDecodeError("charset entries must be strings");
+            RETURN_THROWS();
+        }
+        charset.push_back(ZSTR_VAL(Z_STR_P(entry)));
+    }
+    ZEND_HASH_FOREACH_END();
+
+    ortv::CtcOptions ctc;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *blank = zend_hash_str_find(Z_ARRVAL_P(options_z), "blankIndex",
+                                         sizeof("blankIndex") - 1);
+        if (blank != nullptr) {
+            ctc.blankIndex = static_cast<int32_t>(zval_get_long(blank));
+        }
+        zval *soft = zend_hash_str_find(Z_ARRVAL_P(options_z), "softmax",
+                                        sizeof("softmax") - 1);
+        if (soft != nullptr) {
+            ctc.softmax = zend_is_true(soft);
+        }
+    }
+
+    try {
+        std::vector<float> head(floats);
+        std::memcpy(head.data(), ZSTR_VAL(bytes), floats * sizeof(float));
+        ortv::Recognition rec =
+            ortv::decodeCtc(head.data(), steps, classes, charset, ctc);
+
+        array_init(return_value);
+        add_assoc_stringl(return_value, "text", rec.text.c_str(),
+                           rec.text.size());
+        add_assoc_double(return_value, "score", rec.score);
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Detection, x1) {
     RETURN_DOUBLE(detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->x1);
 }
@@ -860,6 +950,13 @@ ZEND_ARG_INFO(0, width)
 ZEND_ARG_INFO(0, height)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO(arginfo_ocr_decode_recognition, 0)
+ZEND_ARG_INFO(0, bytes)
+ZEND_ARG_INFO(0, shape)
+ZEND_ARG_INFO(0, charset)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
 const zend_function_entry detector_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Detector, detect, arginfo_detector_detect,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
@@ -892,6 +989,13 @@ const zend_function_entry detection_result_methods[] = {
     PHP_FE_END
 };
 
+const zend_function_entry ocr_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_Ocr, decodeRecognitionHead,
+           arginfo_ocr_decode_recognition,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_FE_END
+};
+
 }  // namespace
 
 PHP_MINIT_FUNCTION(ort_vision) {
@@ -916,6 +1020,10 @@ PHP_MINIT_FUNCTION(ort_vision) {
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "DetectionResult",
                         detection_result_methods);
     detection_result_ce = zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Ocr", ocr_methods);
+    ocr_ce = zend_register_internal_class_with_flags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     std::memcpy(&image_handlers, zend_get_std_object_handlers(),

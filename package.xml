@@ -44,6 +44,8 @@
    <file name="src/gd_adapter.h" role="src"/>
    <file name="src/imagick_adapter.cpp" role="src"/>
    <file name="src/imagick_adapter.h" role="src"/>
+   <file name="src/recognition.cpp" role="src"/>
+   <file name="src/recognition.h" role="src"/>
    <file name="src/gif_decoder.cpp" role="src"/>
    <file name="src/gif_decoder.h" role="src"/>
    <file name="src/avif_decoder.cpp" role="src"/>
@@ -88,6 +90,7 @@
   <file name="tests/027-detector-candidate-first.phpt" role="test"/>
   <file name="tests/028-detector-end-to-end-head.phpt" role="test"/>
   <file name="tests/029-imagick-adapter.phpt" role="test"/>
+  <file name="tests/030-ocr-ctc-recognition.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

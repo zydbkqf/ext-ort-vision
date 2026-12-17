@@ -126,6 +126,7 @@
   <file name="tests/045-embed-reid-real.phpt" role="test"/>
   <file name="tests/046-embed-batch.phpt" role="test"/>
   <file name="tests/047-face-threshold.phpt" role="test"/>
+  <file name="tests/048-face-detect-recognize-chain.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

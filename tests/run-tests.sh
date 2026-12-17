@@ -46,8 +46,20 @@ if [[ ! -f "$VISION_MOD" ]]; then
     exit 2
 fi
 
-# `-n` wrapper that loads exactly the two built modules.  The wrapper itself is
-# the PHP executable handed to run-tests.php; its child processes inherit it.
+# Optional image-adapter extensions: load a shared gd/imagick module when it is
+# not already built into the `-n` PHP and resolves by name.  The adapter PHPTs
+# guard themselves with an availability probe, so a missing adapter just skips.
+OPT_DL=""
+for ext in gd imagick; do
+  if "$PHP_BIN" -n -m | grep -qx "$ext"; then continue; fi
+  if "$PHP_BIN" -n -d extension="$ext" -m 2>/dev/null | grep -qx "$ext"; then
+    OPT_DL="$OPT_DL -d extension=$ext"
+  fi
+done
+
+# `-n` wrapper that loads the two built modules plus any resolvable optional
+# adapter.  The wrapper is the PHP executable handed to run-tests.php; its
+# child processes inherit it.
 WRAP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ort-vision-tests.XXXXXX")"
 trap 'rm -rf "$WRAP_DIR"' EXIT
 WRAP="$WRAP_DIR/php-n"
@@ -56,6 +68,7 @@ cat > "$WRAP" <<EOF
 exec "$PHP_BIN" -n \\
   -d extension="$CORE_MOD" \\
   -d extension="$VISION_MOD" \\
+  $OPT_DL \\
   "\$@"
 EOF
 chmod +x "$WRAP"

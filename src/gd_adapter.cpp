@@ -1,3 +1,7 @@
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
 #include "gd_adapter.h"
 
 #if defined(HAVE_PHP_GD_HEADER)

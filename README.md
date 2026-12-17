@@ -123,9 +123,10 @@ time.
 ### OCR
 
 The `Ocr` class mirrors the two-stage PaddleOCR / CRNN split: a DB text-line
-detector and a CTC recognizer. It targets PP-OCRv4/v5 and RapidOCR weights;
-PP-OCRv6 uses the same DB + CTC inference contract and is added once its ONNX
-export is verified. The pure head decoders take raw float32 bytes and a shape,
+detector and a CTC recognizer. It targets PP-OCRv4/v5/v6 and RapidOCR weights;
+all three share the same DB `[1,1,H,W]` head and the CTC `[1,T,C]` head with
+the `C = charset + 2` blank/trailing-space layout (v6 ships no angle
+classifier). The pure head decoders take raw float32 bytes and a shape,
 so they can be composed without an ORT session:
 
 - `Ocr::decodeDbHead(bytes, shape, options)` — binarize a `[1,1,H,W]` or
@@ -153,7 +154,9 @@ as `Detector::detect`:
   region's quad into a horizontal strip, run the recognizer, and return
   `TextLine[]` (`text`, `score`, `rotation`, `box` where `box` is a
   `TextRegion`). `regions` accepts `TextRegion` objects or arrays with a
-  `quad` of four `{x,y}` points or `x1/y1/x2/y2` bounds. Options: `height`
+  `quad` of four `{x,y}` points or `x1/y1/x2/y2` bounds. A strip whose
+  aspect-ratio width would exceed `maxWidth` is split into horizontal
+  sub-quads, recognized in order, and the texts are joined. Options: `height`
   (48), `width` (0 = dynamic), `minWidth` (320), `maxWidth` (4096),
   `blankIndex`, `softmax`, `scale` (1/255), `mean`/`std` (0.5), `minScore`
   (0 = keep every line; drop a line whose CTC average confidence is below it).

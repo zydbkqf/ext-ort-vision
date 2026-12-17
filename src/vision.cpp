@@ -596,6 +596,13 @@ double edgeLength(const ortv::QuadPoint &a, const ortv::QuadPoint &b) {
     return std::hypot(b.x - a.x, b.y - a.y);
 }
 
+ortv::QuadPoint lerpPoint(const ortv::QuadPoint &a, const ortv::QuadPoint &b,
+                          double t) {
+    return ortv::QuadPoint{
+        static_cast<float>(a.x + (b.x - a.x) * t),
+        static_cast<float>(a.y + (b.y - a.y) * t)};
+}
+
 bool runSessionHead(zval *sessionZ, const std::vector<float> &data,
                     int32_t height, int32_t width, std::vector<float> &head,
                     std::vector<int64_t> &shape, std::string &error) {
@@ -1554,68 +1561,113 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
                 }
             }
 
-            int32_t width = ropts.width;
-            if (width <= 0) {
+            // Split an over-wide strip into horizontal sub-quads before warping;
+            // each sub-strip keeps the per-line width cap and the decoded texts
+            // are joined in order.
+            int32_t slices = 1;
+            if (ropts.width <= 0) {
                 const double target =
                     static_cast<double>(ropts.height) * (boxW / boxH);
                 if (!std::isfinite(target) || target <= 0.0) {
                     throwDecodeError("crop has an invalid aspect ratio");
                     RETURN_THROWS();
                 }
-                const double rounded =
-                    std::max(std::ceil(target), static_cast<double>(ropts.minWidth));
-                if (rounded > static_cast<double>(ropts.maxWidth)) {
-                    throwDecodeError("crop needs width beyond input maxWidth");
+                if (target > static_cast<double>(ropts.maxWidth)) {
+                    slices = static_cast<int32_t>(std::ceil(target / ropts.maxWidth));
+                    slices = std::max(slices, 2);
+                }
+            }
+
+            std::string joinedText;
+            double scoreSum = 0.0;
+            int32_t accepted = 0;
+
+            for (int32_t k = 0; k < slices; ++k) {
+                std::array<ortv::QuadPoint, 4> sub = quad;
+                double subW = boxW;
+                if (slices > 1) {
+                    const double s = static_cast<double>(k) / slices;
+                    const double e = static_cast<double>(k + 1) / slices;
+                    const ortv::QuadPoint tl = lerpPoint(quad[0], quad[1], s);
+                    const ortv::QuadPoint tr = lerpPoint(quad[0], quad[1], e);
+                    const ortv::QuadPoint br = lerpPoint(quad[3], quad[2], e);
+                    const ortv::QuadPoint bl = lerpPoint(quad[3], quad[2], s);
+                    sub = {{tl, tr, br, bl}};
+                    subW = boxW / slices;
+                }
+
+                int32_t width = ropts.width;
+                if (width <= 0) {
+                    const double target =
+                        static_cast<double>(ropts.height) * (subW / boxH);
+                    if (!std::isfinite(target) || target <= 0.0) {
+                        throwDecodeError("crop has an invalid aspect ratio");
+                        RETURN_THROWS();
+                    }
+                    const double rounded = std::max(
+                        std::ceil(target), static_cast<double>(ropts.minWidth));
+                    if (rounded > static_cast<double>(ropts.maxWidth)) {
+                        throwDecodeError("crop needs width beyond input maxWidth");
+                        RETURN_THROWS();
+                    }
+                    width = static_cast<int32_t>(rounded);
+                }
+
+                ortv::WarpOptions wopts;
+                wopts.width = width;
+                wopts.height = ropts.height;
+                wopts.normalize.scale = ropts.scale;
+                wopts.normalize.mean = ropts.mean;
+                wopts.normalize.stdDev = ropts.stdDev;
+                ortv::WarpTensor warp =
+                    ortv::warpQuadToTensor(*self->buffer, sub, wopts);
+
+                std::vector<float> head;
+                std::vector<int64_t> shape;
+                if (!runSessionHead(session_z, warp.data, warp.height, warp.width,
+                                    head, shape, err)) {
+                    throwDecodeError(err);
                     RETURN_THROWS();
                 }
-                width = static_cast<int32_t>(rounded);
+
+                int64_t steps = 0;
+                int64_t classes = 0;
+                if (shape.size() == 3 && shape[0] == 1) {
+                    steps = shape[1];
+                    classes = shape[2];
+                } else if (shape.size() == 2) {
+                    steps = shape[0];
+                    classes = shape[1];
+                } else {
+                    throwDecodeError(
+                        "recognition head shape must be [1, T, C] or [T, C]");
+                    RETURN_THROWS();
+                }
+                if (steps <= 0 || classes <= 0) {
+                    throwDecodeError("recognition head axes must be positive");
+                    RETURN_THROWS();
+                }
+                if (head.size() !=
+                    static_cast<size_t>(steps) * static_cast<size_t>(classes)) {
+                    throwDecodeError("head byte size does not match shape");
+                    RETURN_THROWS();
+                }
+
+                ortv::CtcOptions ctc;
+                ctc.blankIndex = ropts.blankIndex;
+                ctc.softmax = ropts.softmax;
+                ortv::Recognition rec =
+                    ortv::decodeCtc(head.data(), steps, classes, charset, ctc);
+
+                if (rec.score < ropts.minScore || rec.text.empty()) {
+                    continue;
+                }
+                joinedText += rec.text;
+                scoreSum += rec.score;
+                ++accepted;
             }
 
-            ortv::WarpOptions wopts;
-            wopts.width = width;
-            wopts.height = ropts.height;
-            wopts.normalize.scale = ropts.scale;
-            wopts.normalize.mean = ropts.mean;
-            wopts.normalize.stdDev = ropts.stdDev;
-            ortv::WarpTensor warp =
-                ortv::warpQuadToTensor(*self->buffer, quad, wopts);
-
-            std::vector<float> head;
-            std::vector<int64_t> shape;
-            if (!runSessionHead(session_z, warp.data, warp.height, warp.width,
-                                head, shape, err)) {
-                throwDecodeError(err);
-                RETURN_THROWS();
-            }
-
-            int64_t steps = 0;
-            int64_t classes = 0;
-            if (shape.size() == 3 && shape[0] == 1) {
-                steps = shape[1];
-                classes = shape[2];
-            } else if (shape.size() == 2) {
-                steps = shape[0];
-                classes = shape[1];
-            } else {
-                throwDecodeError("recognition head shape must be [1, T, C] or [T, C]");
-                RETURN_THROWS();
-            }
-            if (steps <= 0 || classes <= 0) {
-                throwDecodeError("recognition head axes must be positive");
-                RETURN_THROWS();
-            }
-            if (head.size() != static_cast<size_t>(steps) * static_cast<size_t>(classes)) {
-                throwDecodeError("head byte size does not match shape");
-                RETURN_THROWS();
-            }
-
-            ortv::CtcOptions ctc;
-            ctc.blankIndex = ropts.blankIndex;
-            ctc.softmax = ropts.softmax;
-            ortv::Recognition rec =
-                ortv::decodeCtc(head.data(), steps, classes, charset, ctc);
-
-            if (rec.score < ropts.minScore) {
+            if (accepted == 0) {
                 continue;
             }
 
@@ -1628,8 +1680,8 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
             }
 
             ortv::OcrLine line;
-            line.text = rec.text;
-            line.score = rec.score;
+            line.text = joinedText;
+            line.score = static_cast<float>(scoreSum / accepted);
             line.rotation = rotation;
             line.box.quad = quad;
             line.box.x1 = static_cast<float>(x1);

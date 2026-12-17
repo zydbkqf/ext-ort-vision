@@ -34,6 +34,15 @@ struct TextRegion {
     std::array<QuadPoint, 4> quad{};
 };
 
+/* One recognized line paired with the region it was actually sampled from.
+ * `rotation` is 0 or 180, set by the optional per-crop angle classifier. */
+struct OcrLine {
+    std::string text;
+    float score = 0.0f;
+    int32_t rotation = 0;
+    TextRegion box;
+};
+
 struct DbDetectionOptions {
     /* Probability threshold on the DB map; PaddleOCR inference default 0.3. */
     float scoreThreshold = 0.3f;

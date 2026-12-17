@@ -100,6 +100,7 @@
   <file name="tests/031-ocr-db-detection.phpt" role="test"/>
   <file name="tests/032-ocr-recognize-validation.phpt" role="test"/>
   <file name="tests/033-ocr-classify-head.phpt" role="test"/>
+  <file name="tests/034-ocr-result-objects.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

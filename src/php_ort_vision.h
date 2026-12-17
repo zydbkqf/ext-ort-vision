@@ -6,6 +6,7 @@
 #include "php.h"
 #include "image_buffer.h"
 #include "detection.h"
+#include "db_detection.h"
 
 #define PHP_ORT_VISION_EXTNAME "ort_vision"
 #define PHP_ORT_VISION_VERSION "0.1.1"
@@ -28,6 +29,16 @@ struct DetectionObject {
 
 struct DetectionResultObject {
     ortv::DetectionResult *result;
+    zend_object std;
+};
+
+struct TextRegionObject {
+    ortv::TextRegion *region;
+    zend_object std;
+};
+
+struct TextLineObject {
+    ortv::OcrLine *line;
     zend_object std;
 };
 

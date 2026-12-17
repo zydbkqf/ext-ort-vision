@@ -38,11 +38,15 @@ namespace {
 zend_class_entry *image_ce = nullptr;
 zend_class_entry *detection_ce = nullptr;
 zend_class_entry *detection_result_ce = nullptr;
+zend_class_entry *text_region_ce = nullptr;
+zend_class_entry *text_line_ce = nullptr;
 zend_class_entry *ocr_ce = nullptr;
 zend_class_entry *decode_exception_ce = nullptr;
 zend_object_handlers image_handlers;
 zend_object_handlers detection_handlers;
 zend_object_handlers result_handlers;
+zend_object_handlers region_handlers;
+zend_object_handlers line_handlers;
 
 static void throwDecodeError(const std::string &message);
 static void convertCppException();
@@ -63,6 +67,18 @@ ortv::zend::DetectionResultObject *resultObjectFromZendObject(zend_object *objec
     return reinterpret_cast<ortv::zend::DetectionResultObject *>(
         reinterpret_cast<char *>(object) -
         offsetof(ortv::zend::DetectionResultObject, std));
+}
+
+ortv::zend::TextRegionObject *regionObjectFromZendObject(zend_object *object) {
+    return reinterpret_cast<ortv::zend::TextRegionObject *>(
+        reinterpret_cast<char *>(object) -
+        offsetof(ortv::zend::TextRegionObject, std));
+}
+
+ortv::zend::TextLineObject *lineObjectFromZendObject(zend_object *object) {
+    return reinterpret_cast<ortv::zend::TextLineObject *>(
+        reinterpret_cast<char *>(object) -
+        offsetof(ortv::zend::TextLineObject, std));
 }
 
 zend_object *imageCreateObject(zend_class_entry *ce) {
@@ -193,6 +209,85 @@ static zend_object *buildDetectionResult(const ortv::DetectionResult &result) {
     zend_object *object = resultCreateObject(detection_result_ce);
     resultObjectFromZendObject(object)->result = new ortv::DetectionResult(result);
     return object;
+}
+
+zend_object *regionCreateObject(zend_class_entry *ce) {
+    auto *object = reinterpret_cast<ortv::zend::TextRegionObject *>(
+        zend_object_alloc(sizeof(ortv::zend::TextRegionObject), ce));
+    object->region = nullptr;
+    zend_object_std_init(&object->std, ce);
+    object->std.handlers = &region_handlers;
+    object_properties_init(&object->std, ce);
+    return &object->std;
+}
+
+void regionFreeObject(zend_object *object) {
+    auto *self = regionObjectFromZendObject(object);
+    delete self->region;
+    self->region = nullptr;
+    zend_object_std_dtor(&self->std);
+}
+
+zend_object *regionCloneObject(zend_object *object) {
+    auto *source = regionObjectFromZendObject(object);
+    zend_object *clone = regionCreateObject(object->ce);
+    auto *target = regionObjectFromZendObject(clone);
+    if (source->region != nullptr) {
+        target->region = new ortv::TextRegion(*source->region);
+    }
+    zend_objects_clone_members(clone, object);
+    return clone;
+}
+
+zend_object *lineCreateObject(zend_class_entry *ce) {
+    auto *object = reinterpret_cast<ortv::zend::TextLineObject *>(
+        zend_object_alloc(sizeof(ortv::zend::TextLineObject), ce));
+    object->line = nullptr;
+    zend_object_std_init(&object->std, ce);
+    object->std.handlers = &line_handlers;
+    object_properties_init(&object->std, ce);
+    return &object->std;
+}
+
+void lineFreeObject(zend_object *object) {
+    auto *self = lineObjectFromZendObject(object);
+    delete self->line;
+    self->line = nullptr;
+    zend_object_std_dtor(&self->std);
+}
+
+zend_object *lineCloneObject(zend_object *object) {
+    auto *source = lineObjectFromZendObject(object);
+    zend_object *clone = lineCreateObject(object->ce);
+    auto *target = lineObjectFromZendObject(clone);
+    if (source->line != nullptr) {
+        target->line = new ortv::OcrLine(*source->line);
+    }
+    zend_objects_clone_members(clone, object);
+    return clone;
+}
+
+static zend_object *buildTextRegion(const ortv::TextRegion &region) {
+    zend_object *object = regionCreateObject(text_region_ce);
+    regionObjectFromZendObject(object)->region = new ortv::TextRegion(region);
+    return object;
+}
+
+static zend_object *buildTextLine(const ortv::OcrLine &line) {
+    zend_object *object = lineCreateObject(text_line_ce);
+    lineObjectFromZendObject(object)->line = new ortv::OcrLine(line);
+    return object;
+}
+
+static void appendRegionQuad(zval *result, const ortv::TextRegion &region) {
+    array_init(result);
+    for (int32_t i = 0; i < 4; ++i) {
+        zval pt;
+        array_init(&pt);
+        add_assoc_double(&pt, "x", region.quad[i].x);
+        add_assoc_double(&pt, "y", region.quad[i].y);
+        add_next_index_zval(result, &pt);
+    }
 }
 
 static bool decodeIntoImage(zval *result, const uint8_t *data, size_t length,
@@ -429,8 +524,13 @@ bool parseCharset(zval *zv, std::vector<std::string> &charset,
 
 bool parseRegionQuad(zval *region, std::array<ortv::QuadPoint, 4> &quad,
                      std::string &error) {
+    if (region != nullptr && Z_TYPE_P(region) == IS_OBJECT &&
+        Z_OBJCE_P(region) == text_region_ce) {
+        quad = regionObjectFromZendObject(Z_OBJ_P(region))->region->quad;
+        return true;
+    }
     if (region == nullptr || Z_TYPE_P(region) != IS_ARRAY) {
-        error = "regions entries must be arrays";
+        error = "regions entries must be TextRegion objects or arrays";
         return false;
     }
     HashTable *ht = Z_ARRVAL_P(region);
@@ -534,25 +634,17 @@ bool runSessionHead(zval *sessionZ, const std::vector<float> &data,
     return true;
 }
 
-void appendRegionRow(zval *rows, const ortv::TextRegion &r) {
+void appendTextRegion(zval *rows, const ortv::TextRegion &region) {
     zval row;
-    array_init(&row);
-    add_assoc_double(&row, "x1", r.x1);
-    add_assoc_double(&row, "y1", r.y1);
-    add_assoc_double(&row, "x2", r.x2);
-    add_assoc_double(&row, "y2", r.y2);
-    add_assoc_double(&row, "score", r.score);
+    object_init_ex(&row, text_region_ce);
+    regionObjectFromZendObject(Z_OBJ_P(&row))->region = new ortv::TextRegion(region);
+    add_next_index_zval(rows, &row);
+}
 
-    zval quad;
-    array_init(&quad);
-    for (int32_t i = 0; i < 4; ++i) {
-        zval pt;
-        array_init(&pt);
-        add_assoc_double(&pt, "x", r.quad[i].x);
-        add_assoc_double(&pt, "y", r.quad[i].y);
-        add_next_index_zval(&quad, &pt);
-    }
-    add_assoc_zval(&row, "quad", &quad);
+void appendTextLine(zval *rows, const ortv::OcrLine &line) {
+    zval row;
+    object_init_ex(&row, text_line_ce);
+    lineObjectFromZendObject(Z_OBJ_P(&row))->line = new ortv::OcrLine(line);
     add_next_index_zval(rows, &row);
 }
 
@@ -1275,7 +1367,7 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, detectLines) {
 
         array_init(return_value);
         for (const ortv::TextRegion &r : regions) {
-            appendRegionRow(return_value, r);
+            appendTextRegion(return_value, r);
         }
     } catch (...) {
         convertCppException();
@@ -1503,12 +1595,6 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
             ortv::Recognition rec =
                 ortv::decodeCtc(head.data(), steps, classes, charset, ctc);
 
-            zval line;
-            array_init(&line);
-            add_assoc_stringl(&line, "text", rec.text.c_str(), rec.text.size());
-            add_assoc_double(&line, "score", rec.score);
-            add_assoc_long(&line, "rotation", rotation);
-
             double x1 = quad[0].x, y1 = quad[0].y, x2 = quad[0].x, y2 = quad[0].y;
             for (const ortv::QuadPoint &p : quad) {
                 x1 = std::min(x1, static_cast<double>(p.x));
@@ -1516,30 +1602,64 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
                 x2 = std::max(x2, static_cast<double>(p.x));
                 y2 = std::max(y2, static_cast<double>(p.y));
             }
-            zval box;
-            array_init(&box);
-            add_assoc_double(&box, "x1", x1);
-            add_assoc_double(&box, "y1", y1);
-            add_assoc_double(&box, "x2", x2);
-            add_assoc_double(&box, "y2", y2);
-            zval quadOut;
-            array_init(&quadOut);
-            for (int32_t i = 0; i < 4; ++i) {
-                zval pt;
-                array_init(&pt);
-                add_assoc_double(&pt, "x", quad[i].x);
-                add_assoc_double(&pt, "y", quad[i].y);
-                add_next_index_zval(&quadOut, &pt);
-            }
-            add_assoc_zval(&box, "quad", &quadOut);
-            add_assoc_zval(&line, "box", &box);
-            add_next_index_zval(return_value, &line);
+
+            ortv::OcrLine line;
+            line.text = rec.text;
+            line.score = rec.score;
+            line.rotation = rotation;
+            line.box.quad = quad;
+            line.box.x1 = static_cast<float>(x1);
+            line.box.y1 = static_cast<float>(y1);
+            line.box.x2 = static_cast<float>(x2);
+            line.box.y2 = static_cast<float>(y2);
+            appendTextLine(return_value, line);
         }
         ZEND_HASH_FOREACH_END();
     } catch (...) {
         convertCppException();
         RETURN_THROWS();
     }
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextRegion, x1) {
+    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->x1);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextRegion, y1) {
+    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->y1);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextRegion, x2) {
+    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->x2);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextRegion, y2) {
+    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->y2);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextRegion, score) {
+    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->score);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextRegion, quad) {
+    appendRegionQuad(return_value, *regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextLine, text) {
+    const auto &text = lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->line->text;
+    RETURN_STRINGL(text.c_str(), static_cast<int>(text.size()));
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextLine, score) {
+    RETURN_DOUBLE(lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->line->score);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextLine, rotation) {
+    RETURN_LONG(lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->line->rotation);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_TextLine, box) {
+    RETURN_OBJ(buildTextRegion(lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->line->box));
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detection, x1) {
@@ -1722,6 +1842,24 @@ const zend_function_entry detection_result_methods[] = {
     PHP_FE_END
 };
 
+const zend_function_entry text_region_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_TextRegion, x1, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_ME(OnnxRuntime_Vision_TextRegion, y1, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_ME(OnnxRuntime_Vision_TextRegion, x2, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_ME(OnnxRuntime_Vision_TextRegion, y2, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_ME(OnnxRuntime_Vision_TextRegion, score, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_ME(OnnxRuntime_Vision_TextRegion, quad, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_FE_END
+};
+
+const zend_function_entry text_line_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_TextLine, text, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_ME(OnnxRuntime_Vision_TextLine, score, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_ME(OnnxRuntime_Vision_TextLine, rotation, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_ME(OnnxRuntime_Vision_TextLine, box, arginfo_image_no_args, ZEND_ACC_PUBLIC)
+    PHP_FE_END
+};
+
 const zend_function_entry ocr_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Ocr, decodeRecognitionHead,
            arginfo_ocr_decode_recognition,
@@ -1763,6 +1901,14 @@ PHP_MINIT_FUNCTION(ort_vision) {
     detection_result_ce = zend_register_internal_class_with_flags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "TextRegion", text_region_methods);
+    text_region_ce = zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "TextLine", text_line_methods);
+    text_line_ce = zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Ocr", ocr_methods);
     ocr_ce = zend_register_internal_class_with_flags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
@@ -1787,6 +1933,20 @@ PHP_MINIT_FUNCTION(ort_vision) {
     result_handlers.free_obj = resultFreeObject;
     result_handlers.clone_obj = resultCloneObject;
     detection_result_ce->create_object = resultCreateObject;
+
+    std::memcpy(&region_handlers, zend_get_std_object_handlers(),
+                sizeof(region_handlers));
+    region_handlers.offset = offsetof(ortv::zend::TextRegionObject, std);
+    region_handlers.free_obj = regionFreeObject;
+    region_handlers.clone_obj = regionCloneObject;
+    text_region_ce->create_object = regionCreateObject;
+
+    std::memcpy(&line_handlers, zend_get_std_object_handlers(),
+                sizeof(line_handlers));
+    line_handlers.offset = offsetof(ortv::zend::TextLineObject, std);
+    line_handlers.free_obj = lineFreeObject;
+    line_handlers.clone_obj = lineCloneObject;
+    text_line_ce->create_object = lineCreateObject;
 
     return SUCCESS;
 }

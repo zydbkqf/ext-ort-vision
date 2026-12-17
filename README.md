@@ -139,18 +139,20 @@ The session orchestration drives a loaded core session through the same bridge
 as `Detector::detect`:
 
 - `Ocr::detectLines(session, image, options)` — letterbox to the DB model size,
-  run the session, decode regions. Options: `modelW/modelH` (must match the
+  run the session, decode regions into `TextRegion[]` (`x1/y1/x2/y2`, `score`,
+  `quad` of four `{x,y}` points). Options: `modelW/modelH` (must match the
   export; defaults 640), `pad`, plus the DB options above.
 - `Ocr::recognize(session, image, charset, regions, options)` — warp each
   region's quad into a horizontal strip, run the recognizer, and return
-  `{text, score, rotation, box}` per line. A region carries a `quad` of four
-  `{x,y}` points or `x1/y1/x2/y2` bounds. Options: `height` (48), `width` (0 =
-  dynamic), `minWidth` (320), `maxWidth` (4096), `blankIndex`, `softmax`,
-  `scale` (1/255), `mean`/`std` (0.5). An optional second angle session is
-  enabled with `classifierSession` + `classifierLabels` (`["0","180"]`),
-  `classifierWidth` (196), `classifierHeight` (48), `classifierSoftmax`; index 1
-  rotates the quad 180° and reports `rotation: 180`. Model weights are not
-  packaged.
+  `TextLine[]` (`text`, `score`, `rotation`, `box` where `box` is a
+  `TextRegion`). `regions` accepts `TextRegion` objects or arrays with a
+  `quad` of four `{x,y}` points or `x1/y1/x2/y2` bounds. Options: `height`
+  (48), `width` (0 = dynamic), `minWidth` (320), `maxWidth` (4096),
+  `blankIndex`, `softmax`, `scale` (1/255), `mean`/`std` (0.5). An optional
+  second angle session is enabled with `classifierSession` +
+  `classifierLabels` (`["0","180"]`), `classifierWidth` (196),
+  `classifierHeight` (48), `classifierSoftmax`; index 1 rotates the quad 180°
+  and reports `rotation: 180`. Model weights are not packaged.
 
 ## Platforms
 

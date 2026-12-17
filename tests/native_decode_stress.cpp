@@ -19,6 +19,7 @@
 
 #include "decoder.h"
 #include "image_buffer.h"
+#include "jpeg_decoder.h"
 #include "preprocess.h"
 #include "warp.h"
 
@@ -146,6 +147,17 @@ void warpCheck() {
     std::printf("warp identity + degenerate ok\n");
 }
 
+#ifdef ORTV_TEST_JPEG_FAULT
+void jpegFaultCheck() {
+    // Failure before create: a zeroed, not-yet-live decompressor must tear down
+    // without reading a garbage memory manager.
+    if (!ortv::jpegDecodeSimulateCreateFailure(false)) std::abort();
+    // Failure right after create: the allocated memory manager must be released.
+    if (!ortv::jpegDecodeSimulateCreateFailure(true)) std::abort();
+    std::printf("jpeg create-failure teardown ok\n");
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -171,6 +183,10 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 200; ++i) {
         corruptRound(i);
     }
+
+#ifdef ORTV_TEST_JPEG_FAULT
+    jpegFaultCheck();
+#endif
 
     warpCheck();
 

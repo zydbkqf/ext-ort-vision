@@ -46,6 +46,19 @@ void jpegSuppressMessage(j_common_ptr /*cinfo*/) {
 }
 
 /*
+ * Shared longjmp-branch teardown.  jpeg-turbo guards a not-yet-live memory
+ * manager (`mem == NULL`, set before jinit_memory_mgr) and zero-inits its pool
+ * lists before any allocation, so destroying a partially created decompressor
+ * is safe and reclaims the pools allocated before the create failure.  Do not
+ * gate this on `created`: a failure inside jpeg_create_decompress must still
+ * be torn down.
+ */
+void jpegSessionTearDown(JpegSession *sess) {
+    jpeg_destroy_decompress(&sess->cinfo);
+    sess->created = false;
+}
+
+/*
  * POD-only locals.  All mutable decoder state lives in `sess`; references to
  * `out`/`limits` are borrowed and not owned here.  Returns 0 on success,
  * nonzero on a libjpeg failure (message filled in `sess`).
@@ -59,16 +72,7 @@ int jpegSessionRun(JpegSession *sess, const uint8_t *bytes, size_t length,
     sess->cinfo.client_data = sess;
 
     if (setjmp(sess->jump)) {
-        /*
-         * jpeg-turbo guards a not-yet-live memory manager (`mem == NULL`, set
-         * before jinit_memory_mgr) and zero-inits its pool lists before any
-         * allocation, so destroying a partially created decompressor is safe
-         * and reclaims the pools allocated before the create failure.  Do not
-         * gate this on `created`: a failure inside jpeg_create_decompress must
-         * still be torn down.
-         */
-        jpeg_destroy_decompress(&sess->cinfo);
-        sess->created = false;
+        jpegSessionTearDown(sess);
         return 1;
     }
 
@@ -161,6 +165,33 @@ struct JpegSessionGuard {
 };
 
 }  // namespace
+
+#ifdef ORTV_TEST_JPEG_FAULT
+bool jpegDecodeSimulateCreateFailure(bool afterCreate) {
+    auto *sess = new JpegSession();
+    sess->row = nullptr;
+    sess->created = false;
+    sess->cinfo.err = jpeg_std_error(&sess->err);
+    sess->err.error_exit = jpegErrorExit;
+    sess->err.output_message = jpegSuppressMessage;
+    sess->cinfo.client_data = sess;
+
+    if (setjmp(sess->jump)) {
+        jpegSessionTearDown(sess);
+        delete sess;
+        return true;
+    }
+
+    if (afterCreate) {
+        jpeg_create_decompress(&sess->cinfo);
+        sess->created = true;
+    }
+    /* Mirror a libjpeg error_exit raised inside initialization, before any
+     * scanline was staged: the longjmp target above owns the teardown. */
+    longjmp(sess->jump, 1);
+    return false;
+}
+#endif
 
 void decodeJpeg(const uint8_t *bytes, size_t length,
                 const DecodeLimits &limits, ImageBuffer &out) {

@@ -26,6 +26,7 @@ src/exif_orientation.cpp src/preprocess.cpp src/recognition.cpp src/db_detection
 
 "$cxx" -std=c++17 -g -O1 -fno-omit-frame-pointer \
     -fsanitize=address,undefined -fno-common \
+    -DORTV_TEST_JPEG_FAULT \
     -Isrc $cflags \
     tests/native_decode_stress.cpp $sources $libs \
     -o "$asan_out"

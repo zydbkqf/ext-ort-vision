@@ -1,6 +1,7 @@
 #include "php_ort_vision.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <limits>
@@ -28,6 +29,7 @@ extern "C" {
 #include "detection.h"
 #include "recognition.h"
 #include "db_detection.h"
+#include "warp.h"
 #include "vision_error.h"
 
 namespace {
@@ -366,6 +368,177 @@ ortv::YoloDecodeOptions yoloOptions(const DetectorOptions &dopts) {
     o.expectedClasses = dopts.classes;
     o.endToEnd = dopts.endToEnd;
     return o;
+}
+
+void fillAbiOptions(const BridgeOptions &opts, php_ort_tensor_options_v1 &abi);
+
+struct OcrDetectOptions {
+    int32_t modelW = 640;
+    int32_t modelH = 640;
+    int32_t pad = 114;
+    int32_t minSize = 3;
+    int32_t maxDet = 300;
+    float conf = 0.3f;
+    float unclipRatio = 1.5f;
+};
+
+struct OcrRecognizeOptions {
+    int32_t height = 48;
+    int32_t width = 0;
+    int32_t minWidth = 320;
+    int32_t maxWidth = 4096;
+    int32_t blankIndex = 0;
+    bool softmax = false;
+    float scale = 1.0f / 255.0f;
+    std::vector<float> mean{0.5f, 0.5f, 0.5f};
+    std::vector<float> stdDev{0.5f, 0.5f, 0.5f};
+};
+
+bool parseCharset(zval *zv, std::vector<std::string> &charset,
+                  std::string &error) {
+    if (zv == nullptr || Z_TYPE_P(zv) != IS_ARRAY) {
+        error = "charset must be an array";
+        return false;
+    }
+    zval *entry;
+    ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(zv), entry) {
+        if (Z_TYPE_P(entry) != IS_STRING) {
+            error = "charset entries must be strings";
+            return false;
+        }
+        charset.push_back(ZSTR_VAL(Z_STR_P(entry)));
+    }
+    ZEND_HASH_FOREACH_END();
+    return true;
+}
+
+bool parseRegionQuad(zval *region, std::array<ortv::QuadPoint, 4> &quad,
+                     std::string &error) {
+    if (region == nullptr || Z_TYPE_P(region) != IS_ARRAY) {
+        error = "regions entries must be arrays";
+        return false;
+    }
+    HashTable *ht = Z_ARRVAL_P(region);
+    zval *q = zend_hash_str_find(ht, "quad", sizeof("quad") - 1);
+    if (q != nullptr && Z_TYPE_P(q) == IS_ARRAY) {
+        if (Z_ARRVAL_P(q)->nNumOfElements != 4) {
+            error = "quad must have four points";
+            return false;
+        }
+        int32_t i = 0;
+        zval *pt;
+        ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(q), pt) {
+            if (Z_TYPE_P(pt) != IS_ARRAY) {
+                error = "quad points must be arrays";
+                return false;
+            }
+            zval *xv = zend_hash_str_find(Z_ARRVAL_P(pt), "x", 1);
+            zval *yv = zend_hash_str_find(Z_ARRVAL_P(pt), "y", 1);
+            if (xv == nullptr || yv == nullptr) {
+                error = "quad point needs x and y";
+                return false;
+            }
+            quad[i++] = {static_cast<float>(zval_get_double(xv)),
+                         static_cast<float>(zval_get_double(yv))};
+        }
+        ZEND_HASH_FOREACH_END();
+        return true;
+    }
+
+    zval *x1 = zend_hash_str_find(ht, "x1", sizeof("x1") - 1);
+    zval *y1 = zend_hash_str_find(ht, "y1", sizeof("y1") - 1);
+    zval *x2 = zend_hash_str_find(ht, "x2", sizeof("x2") - 1);
+    zval *y2 = zend_hash_str_find(ht, "y2", sizeof("y2") - 1);
+    if (x1 == nullptr || y1 == nullptr || x2 == nullptr || y2 == nullptr) {
+        error = "region needs a quad or x1/y1/x2/y2 bounds";
+        return false;
+    }
+    const float bx1 = static_cast<float>(zval_get_double(x1));
+    const float by1 = static_cast<float>(zval_get_double(y1));
+    const float bx2 = static_cast<float>(zval_get_double(x2));
+    const float by2 = static_cast<float>(zval_get_double(y2));
+    quad = {{ortv::QuadPoint{bx1, by1}, ortv::QuadPoint{bx2, by1},
+             ortv::QuadPoint{bx2, by2}, ortv::QuadPoint{bx1, by2}}};
+    return true;
+}
+
+void clampQuad(std::array<ortv::QuadPoint, 4> &quad, int32_t width,
+               int32_t height) {
+    const float maxX = static_cast<float>(width - 1);
+    const float maxY = static_cast<float>(height - 1);
+    for (ortv::QuadPoint &p : quad) {
+        p.x = std::clamp(p.x, 0.0f, maxX);
+        p.y = std::clamp(p.y, 0.0f, maxY);
+    }
+}
+
+double edgeLength(const ortv::QuadPoint &a, const ortv::QuadPoint &b) {
+    return std::hypot(b.x - a.x, b.y - a.y);
+}
+
+bool runSessionHead(zval *sessionZ, const std::vector<float> &data,
+                    int32_t height, int32_t width, std::vector<float> &head,
+                    std::vector<int64_t> &shape, std::string &error) {
+    BridgeOptions bopts;
+    bopts.dtype = PHP_ORT_TENSOR_FLOAT;
+    bopts.layout = PHP_ORT_LAYOUT_NONE;
+    bopts.channels = 3;
+    php_ort_tensor_options_v1 abi;
+    fillAbiOptions(bopts, abi);
+
+    std::vector<int64_t> inputShape = {1, 3, height, width};
+    ortv::CoreChainResult chain = ortv::runOnBuffer(
+        sessionZ, data.data(), data.size() * sizeof(float),
+        inputShape.data(), inputShape.size(), &abi);
+
+    if (!chain.runOk || chain.outputs.empty() || !chain.bytesOk) {
+        error = chain.error.empty() ? "inference failed" : chain.error;
+        return false;
+    }
+    const ortv::CoreOutput &out = chain.outputs[0];
+    if (!out.valid) {
+        error = chain.error.empty() ? "inference output is unreadable"
+                                    : chain.error;
+        return false;
+    }
+    if (out.dtype != PHP_ORT_TENSOR_FLOAT) {
+        error = "model output dtype must be float32";
+        return false;
+    }
+    if (out.shape.empty() || out.shape[0] != 1) {
+        error = "model output batch must be 1";
+        return false;
+    }
+    if (out.bytes.size() % sizeof(float) != 0) {
+        error = "output byte size is not a whole number of float32";
+        return false;
+    }
+    head.resize(out.bytes.size() / sizeof(float));
+    std::memcpy(head.data(), out.bytes.data(), out.bytes.size());
+    shape = out.shape;
+    return true;
+}
+
+void appendRegionRow(zval *rows, const ortv::TextRegion &r) {
+    zval row;
+    array_init(&row);
+    add_assoc_double(&row, "x1", r.x1);
+    add_assoc_double(&row, "y1", r.y1);
+    add_assoc_double(&row, "x2", r.x2);
+    add_assoc_double(&row, "y2", r.y2);
+    add_assoc_double(&row, "score", r.score);
+
+    zval quad;
+    array_init(&quad);
+    for (int32_t i = 0; i < 4; ++i) {
+        zval pt;
+        array_init(&pt);
+        add_assoc_double(&pt, "x", r.quad[i].x);
+        add_assoc_double(&pt, "y", r.quad[i].y);
+        add_next_index_zval(&quad, &pt);
+    }
+    add_assoc_zval(&row, "quad", &quad);
+    add_next_index_zval(rows, &row);
 }
 
 void fillAbiOptions(const BridgeOptions &opts,
@@ -934,6 +1107,283 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, decodeDbHead) {
     }
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Ocr, detectLines) {
+    zval *session_z = nullptr;
+    zval *image_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_ZVAL(session_z)
+        Z_PARAM_OBJECT_OF_CLASS(image_z, image_ce)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    auto *self = imageObjectFromZendObject(Z_OBJ_P(image_z));
+    if (self->buffer == nullptr) {
+        throwDecodeError("image is not decoded");
+        RETURN_THROWS();
+    }
+
+    OcrDetectOptions dopts;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        dopts.modelW = static_cast<int32_t>(optLong(options_z, "modelW", dopts.modelW));
+        dopts.modelH = static_cast<int32_t>(optLong(options_z, "modelH", dopts.modelH));
+        dopts.pad = static_cast<int32_t>(optLong(options_z, "pad", dopts.pad));
+        dopts.minSize = static_cast<int32_t>(optLong(options_z, "minSize", dopts.minSize));
+        dopts.maxDet = static_cast<int32_t>(optLong(options_z, "maxDet", dopts.maxDet));
+        dopts.conf = static_cast<float>(optDouble(options_z, "conf", dopts.conf));
+        dopts.unclipRatio =
+            static_cast<float>(optDouble(options_z, "unclipRatio", dopts.unclipRatio));
+    }
+    if (dopts.modelW <= 0 || dopts.modelH <= 0) {
+        throwDecodeError("modelW and modelH must be positive");
+        RETURN_THROWS();
+    }
+    if (dopts.pad < 0 || dopts.pad > 255) {
+        throwDecodeError("pad must be in 0..255");
+        RETURN_THROWS();
+    }
+
+    try {
+        ortv::ModelInput input = ortv::letterboxRgb(
+            *self->buffer, dopts.modelW, dopts.modelH, dopts.pad);
+
+        std::vector<float> head;
+        std::vector<int64_t> shape;
+        std::string err;
+        if (!runSessionHead(session_z, input.data, input.height, input.width,
+                            head, shape, err)) {
+            throwDecodeError(err);
+            RETURN_THROWS();
+        }
+
+        int64_t height = 0;
+        int64_t width = 0;
+        if (shape.size() == 4 && shape[0] == 1 && shape[1] == 1) {
+            height = shape[2];
+            width = shape[3];
+        } else if (shape.size() == 3 && shape[0] == 1) {
+            height = shape[1];
+            width = shape[2];
+        } else {
+            throwDecodeError("DB map shape must be [1, 1, H, W] or [1, H, W]");
+            RETURN_THROWS();
+        }
+        if (height <= 0 || width <= 0) {
+            throwDecodeError("DB map axes must be positive");
+            RETURN_THROWS();
+        }
+        if (head.size() != static_cast<size_t>(height) * static_cast<size_t>(width)) {
+            throwDecodeError("map byte size does not match shape");
+            RETURN_THROWS();
+        }
+
+        ortv::DbDetectionOptions db;
+        db.scoreThreshold = dopts.conf;
+        db.unclipRatio = dopts.unclipRatio;
+        db.minSize = dopts.minSize;
+        db.maxDetections = dopts.maxDet;
+        std::vector<ortv::TextRegion> regions =
+            ortv::detectPaddleDb(head.data(), height, width, input.geo, db);
+
+        array_init(return_value);
+        for (const ortv::TextRegion &r : regions) {
+            appendRegionRow(return_value, r);
+        }
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
+    zval *session_z = nullptr;
+    zval *image_z = nullptr;
+    zval *charset_z = nullptr;
+    zval *regions_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(4, 5)
+        Z_PARAM_ZVAL(session_z)
+        Z_PARAM_OBJECT_OF_CLASS(image_z, image_ce)
+        Z_PARAM_ARRAY(charset_z)
+        Z_PARAM_ARRAY(regions_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    auto *self = imageObjectFromZendObject(Z_OBJ_P(image_z));
+    if (self->buffer == nullptr) {
+        throwDecodeError("image is not decoded");
+        RETURN_THROWS();
+    }
+
+    std::vector<std::string> charset;
+    std::string err;
+    if (!parseCharset(charset_z, charset, err)) {
+        throwDecodeError(err);
+        RETURN_THROWS();
+    }
+
+    OcrRecognizeOptions ropts;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        ropts.height = static_cast<int32_t>(optLong(options_z, "height", ropts.height));
+        ropts.width = static_cast<int32_t>(optLong(options_z, "width", ropts.width));
+        ropts.minWidth = static_cast<int32_t>(optLong(options_z, "minWidth", ropts.minWidth));
+        ropts.maxWidth = static_cast<int32_t>(optLong(options_z, "maxWidth", ropts.maxWidth));
+        ropts.blankIndex = static_cast<int32_t>(optLong(options_z, "blankIndex", ropts.blankIndex));
+        zval *soft = zend_hash_str_find(Z_ARRVAL_P(options_z), "softmax",
+                                        sizeof("softmax") - 1);
+        ropts.softmax = soft != nullptr && zend_is_true(soft);
+        ropts.scale = static_cast<float>(optDouble(options_z, "scale", ropts.scale));
+
+        zval *mean = zend_hash_str_find(Z_ARRVAL_P(options_z), "mean", sizeof("mean") - 1);
+        if (mean != nullptr && Z_TYPE_P(mean) == IS_ARRAY &&
+            Z_ARRVAL_P(mean)->nNumOfElements == 3) {
+            ropts.mean.clear();
+            zval *mv;
+            ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(mean), mv) {
+                ropts.mean.push_back(static_cast<float>(zval_get_double(mv)));
+            }
+            ZEND_HASH_FOREACH_END();
+        }
+        zval *sd = zend_hash_str_find(Z_ARRVAL_P(options_z), "std", sizeof("std") - 1);
+        if (sd != nullptr && Z_TYPE_P(sd) == IS_ARRAY &&
+            Z_ARRVAL_P(sd)->nNumOfElements == 3) {
+            ropts.stdDev.clear();
+            zval *sv;
+            ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(sd), sv) {
+                ropts.stdDev.push_back(static_cast<float>(zval_get_double(sv)));
+            }
+            ZEND_HASH_FOREACH_END();
+        }
+    }
+    if (ropts.height <= 0) {
+        throwDecodeError("recognition height must be positive");
+        RETURN_THROWS();
+    }
+    if (ropts.maxWidth < ropts.minWidth || ropts.maxWidth < 320) {
+        throwDecodeError("maxWidth must be at least minWidth and 320");
+        RETURN_THROWS();
+    }
+
+    try {
+        array_init(return_value);
+        zval *region;
+        ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(regions_z), region) {
+            std::array<ortv::QuadPoint, 4> quad;
+            if (!parseRegionQuad(region, quad, err)) {
+                throwDecodeError(err);
+                RETURN_THROWS();
+            }
+            clampQuad(quad, self->buffer->width, self->buffer->height);
+
+            const double boxW = edgeLength(quad[0], quad[1]);
+            const double boxH = edgeLength(quad[0], quad[3]);
+            if (!(boxW > 0.0) || !(boxH > 0.0)) {
+                throwDecodeError("quad has no usable extent");
+                RETURN_THROWS();
+            }
+
+            int32_t width = ropts.width;
+            if (width <= 0) {
+                const double target =
+                    static_cast<double>(ropts.height) * (boxW / boxH);
+                if (!std::isfinite(target) || target <= 0.0) {
+                    throwDecodeError("crop has an invalid aspect ratio");
+                    RETURN_THROWS();
+                }
+                const double rounded =
+                    std::max(std::ceil(target), static_cast<double>(ropts.minWidth));
+                if (rounded > static_cast<double>(ropts.maxWidth)) {
+                    throwDecodeError("crop needs width beyond input maxWidth");
+                    RETURN_THROWS();
+                }
+                width = static_cast<int32_t>(rounded);
+            }
+
+            ortv::WarpOptions wopts;
+            wopts.width = width;
+            wopts.height = ropts.height;
+            wopts.normalize.scale = ropts.scale;
+            wopts.normalize.mean = ropts.mean;
+            wopts.normalize.stdDev = ropts.stdDev;
+            ortv::WarpTensor warp =
+                ortv::warpQuadToTensor(*self->buffer, quad, wopts);
+
+            std::vector<float> head;
+            std::vector<int64_t> shape;
+            if (!runSessionHead(session_z, warp.data, warp.height, warp.width,
+                                head, shape, err)) {
+                throwDecodeError(err);
+                RETURN_THROWS();
+            }
+
+            int64_t steps = 0;
+            int64_t classes = 0;
+            if (shape.size() == 3 && shape[0] == 1) {
+                steps = shape[1];
+                classes = shape[2];
+            } else if (shape.size() == 2) {
+                steps = shape[0];
+                classes = shape[1];
+            } else {
+                throwDecodeError("recognition head shape must be [1, T, C] or [T, C]");
+                RETURN_THROWS();
+            }
+            if (steps <= 0 || classes <= 0) {
+                throwDecodeError("recognition head axes must be positive");
+                RETURN_THROWS();
+            }
+            if (head.size() != static_cast<size_t>(steps) * static_cast<size_t>(classes)) {
+                throwDecodeError("head byte size does not match shape");
+                RETURN_THROWS();
+            }
+
+            ortv::CtcOptions ctc;
+            ctc.blankIndex = ropts.blankIndex;
+            ctc.softmax = ropts.softmax;
+            ortv::Recognition rec =
+                ortv::decodeCtc(head.data(), steps, classes, charset, ctc);
+
+            zval line;
+            array_init(&line);
+            add_assoc_stringl(&line, "text", rec.text.c_str(), rec.text.size());
+            add_assoc_double(&line, "score", rec.score);
+            add_assoc_long(&line, "rotation", 0);
+
+            double x1 = quad[0].x, y1 = quad[0].y, x2 = quad[0].x, y2 = quad[0].y;
+            for (const ortv::QuadPoint &p : quad) {
+                x1 = std::min(x1, static_cast<double>(p.x));
+                y1 = std::min(y1, static_cast<double>(p.y));
+                x2 = std::max(x2, static_cast<double>(p.x));
+                y2 = std::max(y2, static_cast<double>(p.y));
+            }
+            zval box;
+            array_init(&box);
+            add_assoc_double(&box, "x1", x1);
+            add_assoc_double(&box, "y1", y1);
+            add_assoc_double(&box, "x2", x2);
+            add_assoc_double(&box, "y2", y2);
+            zval quadOut;
+            array_init(&quadOut);
+            for (int32_t i = 0; i < 4; ++i) {
+                zval pt;
+                array_init(&pt);
+                add_assoc_double(&pt, "x", quad[i].x);
+                add_assoc_double(&pt, "y", quad[i].y);
+                add_next_index_zval(&quadOut, &pt);
+            }
+            add_assoc_zval(&box, "quad", &quadOut);
+            add_assoc_zval(&line, "box", &box);
+            add_next_index_zval(return_value, &line);
+        }
+        ZEND_HASH_FOREACH_END();
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Detection, x1) {
     RETURN_DOUBLE(detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->x1);
 }
@@ -1061,6 +1511,20 @@ ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO(arginfo_ocr_detect_lines, 0)
+ZEND_ARG_INFO(0, session)
+ZEND_ARG_INFO(0, image)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO(arginfo_ocr_recognize, 0)
+ZEND_ARG_INFO(0, session)
+ZEND_ARG_INFO(0, image)
+ZEND_ARG_INFO(0, charset)
+ZEND_ARG_INFO(0, regions)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
 const zend_function_entry detector_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Detector, detect, arginfo_detector_detect,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
@@ -1098,6 +1562,10 @@ const zend_function_entry ocr_methods[] = {
            arginfo_ocr_decode_recognition,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Ocr, decodeDbHead, arginfo_ocr_decode_db,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Ocr, detectLines, arginfo_ocr_detect_lines,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Ocr, recognize, arginfo_ocr_recognize,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

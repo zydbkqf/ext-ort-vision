@@ -96,6 +96,7 @@
   <file name="tests/029-imagick-adapter.phpt" role="test"/>
   <file name="tests/030-ocr-ctc-recognition.phpt" role="test"/>
   <file name="tests/031-ocr-db-detection.phpt" role="test"/>
+  <file name="tests/032-ocr-recognize-validation.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

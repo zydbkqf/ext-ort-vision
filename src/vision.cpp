@@ -27,6 +27,7 @@ extern "C" {
 #include "preprocess.h"
 #include "detection.h"
 #include "recognition.h"
+#include "db_detection.h"
 #include "vision_error.h"
 
 namespace {
@@ -836,6 +837,103 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, decodeRecognitionHead) {
     }
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Ocr, decodeDbHead) {
+    zend_string *bytes = nullptr;
+    zval *shape_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_STR(bytes)
+        Z_PARAM_ARRAY(shape_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> shape;
+    std::string error;
+    if (!parseShape(shape_z, shape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    int64_t height = 0;
+    int64_t width = 0;
+    if (shape.size() == 4 && shape[0] == 1 && shape[1] == 1) {
+        height = shape[2];
+        width = shape[3];
+    } else if (shape.size() == 3 && shape[0] == 1) {
+        height = shape[1];
+        width = shape[2];
+    } else {
+        throwDecodeError("DB map shape must be [1, 1, H, W] or [1, H, W]");
+        RETURN_THROWS();
+    }
+    if (height <= 0 || width <= 0) {
+        throwDecodeError("DB map axes must be positive");
+        RETURN_THROWS();
+    }
+
+    if (ZSTR_LEN(bytes) % sizeof(float) != 0) {
+        throwDecodeError("map byte size is not a whole number of float32");
+        RETURN_THROWS();
+    }
+    const size_t floats = ZSTR_LEN(bytes) / sizeof(float);
+    if (floats != static_cast<size_t>(height) * static_cast<size_t>(width)) {
+        throwDecodeError("map byte size does not match shape");
+        RETURN_THROWS();
+    }
+
+    ortv::DbDetectionOptions db;
+    db.scoreThreshold = static_cast<float>(optDouble(options_z, "conf",
+                                                    db.scoreThreshold));
+    db.unclipRatio = static_cast<float>(optDouble(options_z, "unclipRatio",
+                                                  db.unclipRatio));
+    db.minSize = static_cast<int32_t>(optLong(options_z, "minSize", db.minSize));
+    db.maxDetections =
+        static_cast<int32_t>(optLong(options_z, "maxDet", db.maxDetections));
+
+    ortv::LetterboxGeo geo;
+    geo.srcW = static_cast<int32_t>(optLong(options_z, "imageW", width));
+    geo.srcH = static_cast<int32_t>(optLong(options_z, "imageH", height));
+    geo.dstW = static_cast<int32_t>(width);
+    geo.dstH = static_cast<int32_t>(height);
+    geo.scale = static_cast<float>(optDouble(options_z, "scale", 1.0));
+    geo.padX = static_cast<int32_t>(optLong(options_z, "padX", 0));
+    geo.padY = static_cast<int32_t>(optLong(options_z, "padY", 0));
+
+    try {
+        std::vector<float> map(floats);
+        std::memcpy(map.data(), ZSTR_VAL(bytes), floats * sizeof(float));
+        std::vector<ortv::TextRegion> regions =
+            detectPaddleDb(map.data(), height, width, geo, db);
+
+        array_init(return_value);
+        for (const ortv::TextRegion &r : regions) {
+            zval row;
+            array_init(&row);
+            add_assoc_double(&row, "x1", r.x1);
+            add_assoc_double(&row, "y1", r.y1);
+            add_assoc_double(&row, "x2", r.x2);
+            add_assoc_double(&row, "y2", r.y2);
+            add_assoc_double(&row, "score", r.score);
+
+            zval quad;
+            array_init(&quad);
+            for (int32_t i = 0; i < 4; ++i) {
+                zval pt;
+                array_init(&pt);
+                add_assoc_double(&pt, "x", r.quad[i].x);
+                add_assoc_double(&pt, "y", r.quad[i].y);
+                add_next_index_zval(&quad, &pt);
+            }
+            add_assoc_zval(&row, "quad", &quad);
+            add_next_index_zval(return_value, &row);
+        }
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Detection, x1) {
     RETURN_DOUBLE(detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->x1);
 }
@@ -957,6 +1055,12 @@ ZEND_ARG_INFO(0, charset)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO(arginfo_ocr_decode_db, 0)
+ZEND_ARG_INFO(0, bytes)
+ZEND_ARG_INFO(0, shape)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
 const zend_function_entry detector_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Detector, detect, arginfo_detector_detect,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
@@ -992,6 +1096,8 @@ const zend_function_entry detection_result_methods[] = {
 const zend_function_entry ocr_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Ocr, decodeRecognitionHead,
            arginfo_ocr_decode_recognition,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Ocr, decodeDbHead, arginfo_ocr_decode_db,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

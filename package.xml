@@ -120,6 +120,7 @@
   <file name="tests/039-segmentation.phpt" role="test"/>
   <file name="tests/040-embedder-vector.phpt" role="test"/>
   <file name="tests/041-face-recognize-validation.phpt" role="test"/>
+  <file name="tests/042-embedder-embed-validation.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

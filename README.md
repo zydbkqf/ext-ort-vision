@@ -138,6 +138,13 @@ pooling). `mean` averages token or spatial axes; `cls` keeps the first token
 row. A zero norm under normalization, a non-finite value, or an unsupported
 rank for the pooling mode is rejected.
 
+`Embedder::embed(session, image, options)` runs the whole frame through a
+generic image-to-vector model: the frame is stretched to the model input
+(`width`/`height`, default 224), normalized (`scale` 1/255; empty `mean`/`std`
+are 0/1 and can be overridden with three-entry arrays), passed to the session,
+then pooled through the same embedding options. It returns
+`{dimensions, data:[float]}`.
+
 ### Face recognition
 
 `Face::recognize(session, image, faces, options)` produces one ArcFace-style

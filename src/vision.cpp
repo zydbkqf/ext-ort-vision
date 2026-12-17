@@ -1632,6 +1632,117 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, vector) {
     }
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Embedder, embed) {
+    zval *session_z = nullptr;
+    zval *image_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_ZVAL(session_z)
+        Z_PARAM_OBJECT_OF_CLASS(image_z, image_ce)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    auto *self = imageObjectFromZendObject(Z_OBJ_P(image_z));
+    if (self->buffer == nullptr) {
+        throwDecodeError("image is not decoded");
+        RETURN_THROWS();
+    }
+
+    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "width", 224));
+    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "height", 224));
+    if (modelW <= 0 || modelH <= 0) {
+        throwDecodeError("width and height must be positive");
+        RETURN_THROWS();
+    }
+
+    ortv::WarpNormalize norm;
+    norm.scale = static_cast<float>(optDouble(options_z, "scale", 1.0 / 255.0));
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *mean = zend_hash_str_find(Z_ARRVAL_P(options_z), "mean",
+                                        sizeof("mean") - 1);
+        if (mean != nullptr && Z_TYPE_P(mean) == IS_ARRAY &&
+            Z_ARRVAL_P(mean)->nNumOfElements == 3) {
+            zval *mv;
+            ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(mean), mv) {
+                norm.mean.push_back(static_cast<float>(zval_get_double(mv)));
+            }
+            ZEND_HASH_FOREACH_END();
+        }
+        zval *sd = zend_hash_str_find(Z_ARRVAL_P(options_z), "std",
+                                      sizeof("std") - 1);
+        if (sd != nullptr && Z_TYPE_P(sd) == IS_ARRAY &&
+            Z_ARRVAL_P(sd)->nNumOfElements == 3) {
+            zval *sv;
+            ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(sd), sv) {
+                norm.stdDev.push_back(static_cast<float>(zval_get_double(sv)));
+            }
+            ZEND_HASH_FOREACH_END();
+        }
+    }
+
+    ortv::EmbeddingOptions eopts;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *pool = zend_hash_str_find(Z_ARRVAL_P(options_z), "pooling",
+                                        sizeof("pooling") - 1);
+        if (pool != nullptr && Z_TYPE_P(pool) == IS_STRING) {
+            std::string mode(Z_STRVAL_P(pool));
+            if (mode == "none") eopts.pooling = ortv::EmbeddingPooling::None;
+            else if (mode == "mean") eopts.pooling = ortv::EmbeddingPooling::Mean;
+            else if (mode == "cls") eopts.pooling = ortv::EmbeddingPooling::Cls;
+            else {
+                throwDecodeError("pooling must be none, mean or cls");
+                RETURN_THROWS();
+            }
+        }
+        zval *normFlag = zend_hash_str_find(Z_ARRVAL_P(options_z), "normalize",
+                                            sizeof("normalize") - 1);
+        if (normFlag != nullptr) eopts.normalize = zend_is_true(normFlag);
+        eopts.dimensions = static_cast<int32_t>(
+            optLong(options_z, "dimensions", eopts.dimensions));
+        if (eopts.dimensions < 0) {
+            throwDecodeError("dimensions must be non-negative");
+            RETURN_THROWS();
+        }
+        zval *layout = zend_hash_str_find(Z_ARRVAL_P(options_z), "layout",
+                                          sizeof("layout") - 1);
+        if (layout != nullptr && Z_TYPE_P(layout) == IS_STRING) {
+            const char *order = Z_STRVAL_P(layout);
+            if (std::strcmp(order, "nchw") == 0) eopts.nchw = true;
+            else if (std::strcmp(order, "nhwc") == 0) eopts.nchw = false;
+            else {
+                throwDecodeError("layout must be nchw or nhwc");
+                RETURN_THROWS();
+            }
+        }
+    }
+
+    try {
+        ortv::ImageBuffer resized = ortv::resizeRgb(*self->buffer, modelW, modelH);
+        ortv::WarpTensor tensor = ortv::flattenRgb(resized, norm);
+
+        std::vector<float> head;
+        std::vector<int64_t> shape;
+        std::string err;
+        if (!runSessionHead(session_z, tensor.data, tensor.height, tensor.width,
+                            head, shape, err)) {
+            throwDecodeError(err);
+            RETURN_THROWS();
+        }
+        std::vector<float> vec = ortv::reduceEmbedding(head.data(), shape, eopts);
+
+        array_init(return_value);
+        add_assoc_long(return_value, "dimensions", static_cast<long>(vec.size()));
+        zval data;
+        array_init(&data);
+        for (float v : vec) add_next_index_double(&data, v);
+        add_assoc_zval(return_value, "data", &data);
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
 static void appendQuad(zval &row, const std::array<ortv::QuadPoint, 4> &quad) {
     zval q;
     array_init(&q);
@@ -2727,8 +2838,16 @@ ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO(arginfo_embedder_embed, 0)
+ZEND_ARG_INFO(0, session)
+ZEND_ARG_INFO(0, image)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
 const zend_function_entry embedder_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Embedder, vector, arginfo_embedder_vector,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Embedder, embed, arginfo_embedder_embed,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

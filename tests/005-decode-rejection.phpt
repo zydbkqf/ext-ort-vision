@@ -24,7 +24,7 @@ attempt('cmyk', file_get_contents(__DIR__ . '/fixtures/cmyk.jpg'));
 ?>
 --EXPECT--
 empty=err:empty image buffer
-unsupported=err:unsupported image format (JPEG, PNG, WebP)
+unsupported=err:unsupported image format (JPEG, PNG, WebP, GIF)
 truncated=err:PNG decode failed: truncated PNG data
 oversized=err:PNG: image dimension exceeds 16384 pixels
 cmyk=err:CMYK / YCCK JPEG is not supported by v1

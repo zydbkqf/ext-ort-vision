@@ -152,8 +152,8 @@ def write_pngs() -> None:
     stub = _png(2, 2, 3, 8, [bytes([0, 0]), bytes([0, 0])], [[200, 100, 50]])
     (BASE / "truncated.png").write_bytes(stub[:40])
 
-    # Unsupported format: GIF magic bytes only.
-    (BASE / "unsupported.bin").write_bytes(b"GIF89a" + b"\x00" * 20)
+    # Unsupported format: bytes that do not match any recognized magic.
+    (BASE / "unsupported.bin").write_bytes(b"NOTANIMG" + b"\x00" * 20)
 
     # Odd-size RGB (37x29): non-integer letterbox scale regression probe.
     gray_row = bytes([128, 100, 60]) * 37
@@ -282,6 +282,22 @@ def write_webps() -> None:
         tmp.unlink()
 
 
+def write_gifs() -> None:
+    # GIF carries binary transparency (one transparent colormap index), not a
+    # per-pixel alpha.  Encode through a temp PNG so the source pixels are exact.
+    palette = _png(2, 2, 3, 8, [bytes([0, 0]), bytes([0, 0])], [[200, 100, 50]])
+    rgba_rows = [
+        bytes([255, 0, 0, 0, 255, 0, 0, 255]),
+        bytes([255, 0, 0, 255, 0, 0, 255, 255]),
+    ]
+    rgba = _png(2, 2, 6, 8, rgba_rows)
+    for name, png in [("palette.gif", palette), ("rgba.gif", rgba)]:
+        tmp = BASE / (name + ".png.tmp")
+        tmp.write_bytes(png)
+        subprocess.run(["magick", str(tmp), str(BASE / name)], check=True)
+        tmp.unlink()
+
+
 def main() -> None:
     write_jpegs()
     write_exif_jpeg()
@@ -289,6 +305,7 @@ def main() -> None:
     write_pngs()
     write_resize_sources()
     write_webps()
+    write_gifs()
 
 
 if __name__ == "__main__":

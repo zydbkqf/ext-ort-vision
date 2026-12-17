@@ -83,6 +83,69 @@ if test "$PHP_WEBP" != "no"; then
   AC_DEFINE([HAVE_WEBP], [1], [Build with WebP decode support])
 fi
 
+dnl --- GIF (optional, giflib) -------------------------------------------------
+dnl Three states, same model as WebP.  giflib historically ships no pkg-config
+dnl file, so the bare state probes common prefixes directly; pkg-config `giflib`
+dnl is used only when a distro provides it.  omit -> stub, no HAVE_GIF.
+PHP_ARG_WITH([gif],
+  [whether to build with GIF decode support],
+  [AS_HELP_STRING([--with-gif[=DIR]],
+    [GIF decode: DIR = SDK with headers/libs; bare option = search the system giflib; omit entirely = build without GIF])],
+  [no], [no])
+
+PHP_GIF_INCDIR=""
+PHP_GIF_LIBDIR=""
+if test "$PHP_GIF" != "no"; then
+  case "$PHP_GIF" in
+    yes)
+      if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists giflib 2>/dev/null; then
+        PHP_GIF_INCDIR="$(pkg-config --variable=includedir giflib)"
+        PHP_GIF_LIBDIR="$(pkg-config --variable=libdir giflib)"
+      fi
+      if test -z "$PHP_GIF_INCDIR"; then
+        for ortv_cand in /usr/include /usr/local/include /opt/homebrew/include /opt/homebrew/opt/giflib/include; do
+          if test -f "$ortv_cand/gif_lib.h"; then
+            PHP_GIF_INCDIR="$ortv_cand"
+            break
+          fi
+        done
+      fi
+      if test -z "$PHP_GIF_LIBDIR"; then
+        for ortv_cand_lib in "/usr/lib/$host_cpu-linux-gnu" /usr/lib64 /usr/local/lib /opt/homebrew/lib /opt/homebrew/opt/giflib/lib; do
+          if ls "$ortv_cand_lib"/libgif.* >/dev/null 2>&1; then
+            PHP_GIF_LIBDIR="$ortv_cand_lib"
+            break
+          fi
+        done
+      fi
+      ;;
+    *)
+      PHP_GIF_ROOT="$PHP_GIF"
+      if test ! -d "$PHP_GIF_ROOT"; then
+        AC_MSG_ERROR([GIF SDK directory does not exist: $PHP_GIF_ROOT])
+      fi
+      for ortv_cand in "$PHP_GIF_ROOT/include" "$PHP_GIF_ROOT"; do
+        if test -f "$ortv_cand/gif_lib.h"; then
+          PHP_GIF_INCDIR="$ortv_cand"
+          break
+        fi
+      done
+      for ortv_cand_lib in "$PHP_GIF_ROOT/lib" "$PHP_GIF_ROOT"; do
+        if ls "$ortv_cand_lib"/libgif.* >/dev/null 2>&1; then
+          PHP_GIF_LIBDIR="$ortv_cand_lib"
+          break
+        fi
+      done
+      ;;
+  esac
+  if test -z "$PHP_GIF_INCDIR" || test -z "$PHP_GIF_LIBDIR"; then
+    AC_MSG_ERROR([giflib development files (gif_lib.h, libgif) not found; pass --with-gif=DIR, a bare --with-gif for system lookup, or omit --with-gif to build without GIF])
+  fi
+  PHP_ADD_INCLUDE([$PHP_GIF_INCDIR])
+  PHP_ADD_LIBRARY_WITH_PATH([gif], [$PHP_GIF_LIBDIR], [ORT_VISION_SHARED_LIBADD])
+  AC_DEFINE([HAVE_GIF], [1], [Build with GIF decode support])
+fi
+
 dnl Let the platform pick its default C++ runtime, like the core extension.
 case $host_os in
   darwin*|freebsd*|openbsd*|netbsd*)
@@ -124,6 +187,6 @@ dnl Export the accumulated shared-module library line so it reaches the link.
 PHP_SUBST([ORT_VISION_SHARED_LIBADD])
 
 PHP_NEW_EXTENSION([ort_vision],
-  [src/vision.cpp src/image_buffer.cpp src/decoder.cpp src/jpeg_decoder.cpp src/png_decoder.cpp src/webp_decoder.cpp src/exif_orientation.cpp src/gd_adapter.cpp src/core_bridge.cpp src/preprocess.cpp src/detection.cpp],
+  [src/vision.cpp src/image_buffer.cpp src/decoder.cpp src/jpeg_decoder.cpp src/png_decoder.cpp src/webp_decoder.cpp src/gif_decoder.cpp src/exif_orientation.cpp src/gd_adapter.cpp src/core_bridge.cpp src/preprocess.cpp src/detection.cpp],
   [$ext_shared],,
   [-std=c++17 -DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])

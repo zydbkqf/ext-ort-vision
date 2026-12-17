@@ -45,11 +45,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev libwebp-dev
+            pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev libwebp-dev libgif-dev
 
       - name: Install macOS decode libraries
         if: runner.os == 'macOS'
-        run: brew install jpeg-turbo libpng pkg-config webp
+        run: brew install jpeg-turbo libpng pkg-config webp giflib
 
       - name: Build sibling core extension
         working-directory: ext-onnxruntime
@@ -71,7 +71,7 @@ jobs:
           set -euo pipefail
           phpize --clean
           phpize
-          ./configure --with-webp
+          ./configure --with-webp --with-gif
           make -j"${JOBS:-8}"
           if [[ "$(uname -s)" == "Darwin" ]]; then
             codesign --force --sign - modules/ort_vision.so

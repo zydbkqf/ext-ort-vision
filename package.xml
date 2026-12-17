@@ -48,6 +48,8 @@
    <file name="src/recognition.h" role="src"/>
    <file name="src/db_detection.cpp" role="src"/>
    <file name="src/db_detection.h" role="src"/>
+   <file name="src/warp.cpp" role="src"/>
+   <file name="src/warp.h" role="src"/>
    <file name="src/gif_decoder.cpp" role="src"/>
    <file name="src/gif_decoder.h" role="src"/>
    <file name="src/avif_decoder.cpp" role="src"/>

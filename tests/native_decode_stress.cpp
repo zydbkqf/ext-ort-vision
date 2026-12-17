@@ -8,6 +8,8 @@
  * PHP extension ownership/lifetime is covered by the PHPT suite.
  */
 
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +20,7 @@
 #include "decoder.h"
 #include "image_buffer.h"
 #include "preprocess.h"
+#include "warp.h"
 
 namespace {
 
@@ -95,6 +98,54 @@ void corruptRound(int i) {
     }
 }
 
+void warpCheck() {
+    const int W = 8;
+    const int H = 8;
+    ortv::ImageBuffer src;
+    src.width = W;
+    src.height = H;
+    src.channels = 3;
+    src.rowStride = static_cast<size_t>(W) * 3;
+    src.data.reset(new uint8_t[src.rowStride * static_cast<size_t>(H)]);
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            uint8_t *p = src.pixelAt(x, y);
+            p[0] = static_cast<uint8_t>(x * 32);
+            p[1] = static_cast<uint8_t>(y * 32);
+            p[2] = 128;
+        }
+    }
+
+    std::array<ortv::QuadPoint, 4> quad = {
+        ortv::QuadPoint{0.0f, 0.0f}, ortv::QuadPoint{8.0f, 0.0f},
+        ortv::QuadPoint{8.0f, 8.0f}, ortv::QuadPoint{0.0f, 8.0f}};
+    ortv::WarpOptions opts;
+    opts.width = W;
+    opts.height = H;
+    opts.normalize.scale = 1.0f;
+
+    ortv::WarpTensor t = ortv::warpQuadToTensor(src, quad, opts);
+    if (t.width != W || t.height != H || t.data.size() != 8 * 8 * 3) {
+        std::abort();
+    }
+    const size_t center = static_cast<size_t>(4) * W + 4;
+    if (std::abs(t.data[center] - 128.0f) > 0.5f) std::abort();
+    if (std::abs(t.data[2 * 64 + center] - 128.0f) > 0.5f) std::abort();
+
+    // A degenerate quad must be rejected rather than produce a blank strip.
+    std::array<ortv::QuadPoint, 4> flat = {
+        ortv::QuadPoint{1.0f, 1.0f}, ortv::QuadPoint{1.0f, 1.0f},
+        ortv::QuadPoint{1.0f, 1.0f}, ortv::QuadPoint{1.0f, 1.0f}};
+    bool rejected = false;
+    try {
+        ortv::warpQuadToTensor(src, flat, opts);
+    } catch (...) {
+        rejected = true;
+    }
+    if (!rejected) std::abort();
+    std::printf("warp identity + degenerate ok\n");
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -120,6 +171,8 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 200; ++i) {
         corruptRound(i);
     }
+
+    warpCheck();
 
     // Resize row-cache stress: solid sources across down/up/non-square targets.
     ortv::ImageBuffer src = makeSolid(37, 29, 120);

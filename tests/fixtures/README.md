@@ -28,6 +28,7 @@
 | `oversized.png` | 20000×2 调色板 PNG，触发尺寸上限拒绝 |
 | `oversized-pixels.png` | 10000×7000 调色板 PNG，70MP 超 64MP 像素预算（维度仍 <16384） |
 | `unsupported.bin` | GIF 魔数字节，不支持的容器格式 |
+| `embed_mean.onnx` | 无权重 ReduceMean 合同图（1×3×112×112 → 1×3×1×1），供 `embed`/`recognize` 编排走真实 core ABI 会话；由 `gen_embed_mean.py` 生成 |
 
 二进制由 `generate.py` 重新生成（JPEG 与隔行 PNG 编码依赖 ImageMagick `magick`，其余 PNG/字节 fixture 用 Python `zlib`/`struct`）：
 
@@ -36,6 +37,10 @@
 resize 参考字节由 `gen_resize_refs.py` 用 OpenCV `INTER_LINEAR` 生成，需要 `opencv-python`，仅维护者刷新夹具时运行：
 
     python3 tests/fixtures/gen_resize_refs.py
+
+`embed_mean.onnx` 由 `gen_embed_mean.py` 生成（需要 `onnx` Python 包）：
+
+    python3 tests/fixtures/gen_embed_mean.py
 
 EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8 会交换宽高。
 
@@ -46,3 +51,16 @@ EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8
 - 当前本地样本来自 ultralytics 官方 `bus.jpg`（810×1080，`https://cdn.jsdelivr.net/gh/ultralytics/ultralytics@main/ultralytics/assets/bus.jpg`）。
 - 该样本随 ultralytics 仓库以 AGPL-3.0 提供，本扩展为 MIT 许可，因此**不把该二进制提交进仓库**；开发者可自行放置一张有权再分发的自然照片到该路径。
 - `014` 只断言不变量：原图尺寸一致、框落在图内、分数在 `[0.25, 1.0]`、至少有一个检测；不锁定具体类别、框坐标或分数（跨 ORT 版本/样本会变）。
+
+## 真实人脸 / 向量模型（不打包）
+
+训练权重不进仓库、不进分发包；验收 PHPT 与 dev 脚本在缺失时自动 SKIP。
+
+- `face_rec.onnx`：OpenCV Zoo 的 SFace 人脸识别模型（int8 量化，1×3×112×112 → 1×128），
+  Apache-2.0，来源 `opencv/opencv_zoo` `models/face_recognition_sface/`。该仓权重走 Git LFS，
+  raw 链接只返回指针，需 `git lfs clone` 或自行放置；本地 SHA-256
+  `2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a`。
+- `embed_model.onnx`：可选的通用图像向量模型，占位槽位，当前未随附。
+- 也可用环境变量 `ORT_VISION_FACE_MODEL` / `ORT_VISION_EMBED_MODEL` 指向任意路径，运行
+  dev 专用脚本 `dev/accept-embed.php`。验收只断言会话可加载、向量有限且归一化、同图重复跑
+  确定性一致，不锁定身份/同人余弦阈值。

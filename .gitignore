@@ -68,6 +68,11 @@
 # Unreferenced leftover fixture.
 /tests/fixtures/identity.onnx
 
+# Real face recognizer / generic embedder fixtures (third-party weights, not
+# packaged); the acceptance PHPT and dev script SKIP when they are absent.
+/tests/fixtures/face_rec.onnx
+/tests/fixtures/embed_model.onnx
+
 # Editor / autoconf backup tilde files
 *~
 

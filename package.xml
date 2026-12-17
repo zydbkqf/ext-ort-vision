@@ -121,6 +121,8 @@
   <file name="tests/040-embedder-vector.phpt" role="test"/>
   <file name="tests/041-face-recognize-validation.phpt" role="test"/>
   <file name="tests/042-embedder-embed-validation.phpt" role="test"/>
+  <file name="tests/043-embed-session-e2e.phpt" role="test"/>
+  <file name="tests/044-face-recognize-real.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -131,6 +133,7 @@
    <file name="tests/fixtures/exif-orientation.jpg" role="test"/>
    <file name="tests/fixtures/exif-orientation.png" role="test"/>
    <file name="tests/fixtures/generate.py" role="test"/>
+   <file name="tests/fixtures/gen_embed_mean.py" role="test"/>
    <file name="tests/fixtures/gen_resize_refs.py" role="test"/>
    <file name="tests/fixtures/gray.jpg" role="test"/>
    <file name="tests/fixtures/gray.png" role="test"/>
@@ -143,6 +146,7 @@
    <file name="tests/fixtures/palette.gif" role="test"/>
    <file name="tests/fixtures/palette.webp" role="test"/>
    <file name="tests/fixtures/palette.avif" role="test"/>
+   <file name="tests/fixtures/embed_mean.onnx" role="test"/>
    <file name="tests/fixtures/rgb.jpg" role="test"/>
    <file name="tests/fixtures/rgba.png" role="test"/>
    <file name="tests/fixtures/rgba.gif" role="test"/>

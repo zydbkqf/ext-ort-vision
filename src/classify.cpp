@@ -4,14 +4,18 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "vision_error.h"
 
 namespace ortv {
 
-Classification classifyTop(const float *head, int64_t count,
-                          const std::vector<std::string> &labels,
-                          const ClassifyOptions &opts) {
+namespace {
+
+std::vector<float> scoreHead(const float *head, int64_t count,
+                             const std::vector<std::string> &labels,
+                             const ClassifyOptions &opts) {
     if (count <= 0) {
         throw DecodeError("classifier output has an empty axis");
     }
@@ -44,19 +48,47 @@ Classification classifyTop(const float *head, int64_t count,
             value /= total;
         }
     }
+    return scores;
+}
 
-    Classification top;
-    top.index = 0;
-    top.score = scores[0];
-    for (int64_t i = 1; i < count; ++i) {
-        const float value = scores[static_cast<size_t>(i)];
-        if (value > top.score ||
-            (value == top.score && i < static_cast<int64_t>(top.index))) {
-            top.index = static_cast<int32_t>(i);
-            top.score = value;
-        }
+}  // namespace
+
+std::vector<Classification> classifyTopK(const float *head, int64_t count,
+                                        const std::vector<std::string> &labels,
+                                        const ClassifyOptions &opts) {
+    const std::vector<float> scores = scoreHead(head, count, labels, opts);
+
+    std::vector<int32_t> order(static_cast<size_t>(count));
+    for (int64_t i = 0; i < count; ++i) {
+        order[static_cast<size_t>(i)] = static_cast<int32_t>(i);
     }
-    return top;
+    std::stable_sort(order.begin(), order.end(), [&](int32_t a, int32_t b) {
+        if (scores[a] != scores[b]) return scores[a] > scores[b];
+        return a < b;
+    });
+
+    int32_t topK = opts.topK;
+    if (topK < 1) topK = 1;
+    if (topK > count) topK = static_cast<int32_t>(count);
+
+    std::vector<Classification> result;
+    result.reserve(static_cast<size_t>(topK));
+    for (int32_t k = 0; k < topK; ++k) {
+        const int32_t index = order[static_cast<size_t>(k)];
+        Classification c;
+        c.index = index;
+        c.score = scores[static_cast<size_t>(index)];
+        result.push_back(c);
+    }
+    return result;
+}
+
+Classification classifyTop(const float *head, int64_t count,
+                          const std::vector<std::string> &labels,
+                          const ClassifyOptions &opts) {
+    ClassifyOptions one = opts;
+    one.topK = 1;
+    return classifyTopK(head, count, labels, one).front();
 }
 
 }  // namespace ortv

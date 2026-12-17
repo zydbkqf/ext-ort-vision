@@ -120,6 +120,14 @@ YOLOv10 NMS-free / end-to-end heads emit `[1, N, 6]` rows of
 kept as final detections — sorted by score and capped, not suppressed a second
 time.
 
+### Classification heads
+
+`Classifier::classify(bytes, shape, labels, options)` ranks a `[N]` or
+`[1,N]` score/logit vector best-first, returning an array of
+`{index, score, label}` rows; ties go to the lower index. Options:
+`softmax` (true), `topK` (1; clamped to the label table size). This is the
+generic image classifier; the OCR angle classifier stays on `Ocr::classifyHead`.
+
 ### OCR
 
 The `Ocr` class mirrors the two-stage PaddleOCR / CRNN split: a DB text-line

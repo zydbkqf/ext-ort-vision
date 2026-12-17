@@ -1310,6 +1310,85 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, classifyHead) {
     }
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Classifier, classify) {
+    zend_string *bytes = nullptr;
+    zval *shape_z = nullptr;
+    zval *labels_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(3, 4)
+        Z_PARAM_STR(bytes)
+        Z_PARAM_ARRAY(shape_z)
+        Z_PARAM_ARRAY(labels_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> shape;
+    std::string error;
+    if (!parseShape(shape_z, shape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    int64_t count = 0;
+    if (shape.size() == 1) {
+        count = shape[0];
+    } else if (shape.size() == 2 && shape[0] == 1) {
+        count = shape[1];
+    } else {
+        throwDecodeError("classifier head shape must be [N] or [1, N]");
+        RETURN_THROWS();
+    }
+    if (count <= 0) {
+        throwDecodeError("classifier head axis must be positive");
+        RETURN_THROWS();
+    }
+    if (ZSTR_LEN(bytes) % sizeof(float) != 0) {
+        throwDecodeError("head byte size is not a whole number of float32");
+        RETURN_THROWS();
+    }
+    const size_t floats = ZSTR_LEN(bytes) / sizeof(float);
+    if (floats != static_cast<size_t>(count)) {
+        throwDecodeError("head byte size does not match shape");
+        RETURN_THROWS();
+    }
+
+    std::vector<std::string> labels;
+    if (!parseCharset(labels_z, labels, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    ortv::ClassifyOptions copts;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *soft = zend_hash_str_find(Z_ARRVAL_P(options_z), "softmax",
+                                        sizeof("softmax") - 1);
+        copts.softmax = soft == nullptr ? copts.softmax : zend_is_true(soft);
+        copts.topK = static_cast<int32_t>(
+            optLong(options_z, "topK", copts.topK));
+    }
+
+    try {
+        std::vector<float> head(floats);
+        std::memcpy(head.data(), ZSTR_VAL(bytes), floats * sizeof(float));
+        std::vector<ortv::Classification> results =
+            ortv::classifyTopK(head.data(), count, labels, copts);
+
+        array_init(return_value);
+        for (const ortv::Classification &c : results) {
+            zval row;
+            array_init(&row);
+            add_assoc_long(&row, "index", c.index);
+            add_assoc_double(&row, "score", c.score);
+            add_assoc_stringl(&row, "label", labels[c.index].c_str(),
+                              labels[c.index].size());
+            add_next_index_zval(return_value, &row);
+        }
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Ocr, detectLines) {
     zval *session_z = nullptr;
     zval *image_z = nullptr;
@@ -1892,6 +1971,19 @@ ZEND_ARG_INFO(0, labels)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO(arginfo_classifier_classify, 0)
+ZEND_ARG_INFO(0, bytes)
+ZEND_ARG_INFO(0, shape)
+ZEND_ARG_INFO(0, labels)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
+const zend_function_entry classifier_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_Classifier, classify, arginfo_classifier_classify,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_FE_END
+};
+
 const zend_function_entry detector_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Detector, detect, arginfo_detector_detect,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
@@ -1993,6 +2085,10 @@ PHP_MINIT_FUNCTION(ort_vision) {
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Ocr", ocr_methods);
     ocr_ce = zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Classifier", classifier_methods);
+    zend_register_internal_class_with_flags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     std::memcpy(&image_handlers, zend_get_std_object_handlers(),

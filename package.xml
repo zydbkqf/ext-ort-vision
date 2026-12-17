@@ -133,6 +133,12 @@
   <file name="tests/052-ocr-ppocrv4-real.phpt" role="test"/>
   <file name="tests/053-ocr-ppocrv5-real.phpt" role="test"/>
   <file name="tests/054-ocr-ppocrv6-real.phpt" role="test"/>
+  <file name="tests/055-classifier-predict-session.phpt" role="test"/>
+  <file name="tests/056-document-quad-session.phpt" role="test"/>
+  <file name="tests/057-document-mask-session.phpt" role="test"/>
+  <file name="tests/058-pose-session.phpt" role="test"/>
+  <file name="tests/059-segmenter-session.phpt" role="test"/>
+  <file name="tests/060-ocr-recognize-contract.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -146,6 +152,7 @@
    <file name="tests/fixtures/gen_embed_mean.py" role="test"/>
    <file name="tests/fixtures/gen_face_detect_contract.py" role="test"/>
    <file name="tests/fixtures/gen_face_detect_surgery.py" role="test"/>
+   <file name="tests/fixtures/gen_head_contracts.py" role="test"/>
    <file name="tests/fixtures/gen_resize_refs.py" role="test"/>
    <file name="tests/fixtures/gray.jpg" role="test"/>
    <file name="tests/fixtures/gray.png" role="test"/>
@@ -160,6 +167,13 @@
    <file name="tests/fixtures/palette.avif" role="test"/>
    <file name="tests/fixtures/embed_mean.onnx" role="test"/>
    <file name="tests/fixtures/face_detect_contract.onnx" role="test"/>
+   <file name="tests/fixtures/classifier_contract.onnx" role="test"/>
+   <file name="tests/fixtures/document_quad_contract.onnx" role="test"/>
+   <file name="tests/fixtures/document_mask_contract.onnx" role="test"/>
+   <file name="tests/fixtures/pose_contract.onnx" role="test"/>
+   <file name="tests/fixtures/segmenter_contract.onnx" role="test"/>
+   <file name="tests/fixtures/ocr_rec_contract.onnx" role="test"/>
+   <file name="tests/fixtures/ocr_cls_contract.onnx" role="test"/>
    <file name="tests/fixtures/rgb.jpg" role="test"/>
    <file name="tests/fixtures/rgba.png" role="test"/>
    <file name="tests/fixtures/rgba.gif" role="test"/>

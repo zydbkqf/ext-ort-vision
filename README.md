@@ -45,6 +45,13 @@ GD internals, so it is compiled only when the bundled GD development header
 (`ext/gd/libgd/gd.h`) is present; otherwise a stub is built and `fromGd` reports
 unavailable.
 
+The Imagick adapter (`Image::fromImagick`, `Image::imagickAvailable()`) likewise
+resolves the loaded **imagick** module lazily. It does not link ImageMagick
+internals: it asks the `Imagick` object for its encoded blob through the public
+method surface and decodes those bytes with the built-in decoders, so the source
+image must be in a supported format (JPEG, PNG, WebP, GIF, AVIF). GMagick is not
+supported (the PECL extension is unmaintained).
+
 ## Build
 
 ```sh

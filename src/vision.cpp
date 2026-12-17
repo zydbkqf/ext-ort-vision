@@ -22,6 +22,7 @@ extern "C" {
 
 #include "decoder.h"
 #include "gd_adapter.h"
+#include "imagick_adapter.h"
 #include "core_bridge.h"
 #include "preprocess.h"
 #include "detection.h"
@@ -471,6 +472,30 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromGd) {
     RETURN_ZVAL(&result, 1, 0);
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Image, fromImagick) {
+    zval *imagick_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(imagick_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    zval result;
+    object_init_ex(&result, image_ce);
+    auto *self = imageObjectFromZendObject(Z_OBJ_P(&result));
+
+    ortv::DecodeLimits limits;
+    ortv::ImageBuffer *buffer = nullptr;
+    try {
+        buffer = new ortv::ImageBuffer();
+        ortv::decodeFromImagick(imagick_z, limits, *buffer);
+    } catch (...) {
+        delete buffer;
+        convertCppException();
+        RETURN_THROWS();
+    }
+    self->buffer = buffer;
+    RETURN_ZVAL(&result, 1, 0);
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Image, width) {
     auto *self = imageObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
     if (self->buffer == nullptr) {
@@ -506,6 +531,10 @@ PHP_METHOD(OnnxRuntime_Vision_Image, toRgb) {
 
 PHP_METHOD(OnnxRuntime_Vision_Image, gdAvailable) {
     RETURN_BOOL(ortv::gdAdapterAvailable());
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Image, imagickAvailable) {
+    RETURN_BOOL(ortv::imagickAdapterAvailable());
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detector, detect) {
@@ -781,6 +810,10 @@ ZEND_BEGIN_ARG_INFO(arginfo_image_from_gd, 0)
 ZEND_ARG_INFO(0, gdImage)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO(arginfo_image_from_imagick, 0)
+ZEND_ARG_INFO(0, imagick)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_INFO(arginfo_image_no_args, 0)
 ZEND_END_ARG_INFO()
 
@@ -791,11 +824,15 @@ const zend_function_entry image_methods[] = {
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Image, fromGd, arginfo_image_from_gd,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Image, fromImagick, arginfo_image_from_imagick,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Image, width, arginfo_image_no_args, ZEND_ACC_PUBLIC)
     PHP_ME(OnnxRuntime_Vision_Image, height, arginfo_image_no_args, ZEND_ACC_PUBLIC)
     PHP_ME(OnnxRuntime_Vision_Image, channels, arginfo_image_no_args, ZEND_ACC_PUBLIC)
     PHP_ME(OnnxRuntime_Vision_Image, toRgb, arginfo_image_no_args, ZEND_ACC_PUBLIC)
     PHP_ME(OnnxRuntime_Vision_Image, gdAvailable, arginfo_image_no_args,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Image, imagickAvailable, arginfo_image_no_args,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

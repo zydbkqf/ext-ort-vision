@@ -113,3 +113,27 @@ fetch sample-photo.jpg \
 fetch real-backlog/seg_yolov8n-seg.onnx \
     "https://hf-mirror.com/mobilint/YOLOv8n-seg/resolve/main/yolov8n-seg.onnx" \
     "cb1e689c548b3fa019691c9c1762f38a76276981ce75d31f6c5aae396dbff78b"
+
+# MoveNet Lightning single-pose (third-party ONNX mirror; Apache-2.0 weights).
+# Input NHWC int32 [1,192,192,3] raw 0..255; model casts/normalizes internally;
+# output [1,1,17,3] joint (y, x, score) rows.
+fetch real-backlog/pose_movenet_lightning.onnx \
+    "https://hf-mirror.com/Xenova/movenet-singlepose-lightning/resolve/main/onnx/model.onnx" \
+    "1ad4f8d6c2f776a9967db3993c9ca740bc350104f9d37c151dc183fc29a464ad"
+
+# OnnxTR DB MobileNetV3-Large text/region detector (Apache-2.0 weights). NCHW
+# float [1,3,1024,1024] -> logits [1,1,1024,1024]; preserve-aspect letterbox,
+# zero pad, DocTR mean [0.798,0.785,0.772] / std [0.264,0.2749,0.287].
+fetch real-backlog/doc_mask_db_mobilenetv3.onnx \
+    "https://github.com/felixdittrich92/OnnxTR/releases/download/v0.2.0/db_mobilenet_v3_large-4987e7bd.onnx" \
+    "4987e7bdea372559808bd5add85fda10e179dc639696fb489e59a197a25b4c64"
+
+# MobileNetV2 1.0 224 ImageNet classifier (Apache-2.0 weights). NCHW float
+# [1,3,224,224] -> logits [1,1001]; resize shortest_edge 256 + center crop 224,
+# /255, normalize mean/std 0.5. config.json carries the 1001 id2label rows.
+fetch real-backlog/mobilenetv2.onnx \
+    "https://hf-mirror.com/onnx-community/mobilenet_v2_1.0_224/resolve/main/onnx/model.onnx" \
+    "a86af476bbfa58ec86cae5f17d3d17d88c3c2b489e8ae2bd7e02421257f14dc2"
+fetch real-backlog/mobilenetv2_config.json \
+    "https://hf-mirror.com/onnx-community/mobilenet_v2_1.0_224/resolve/main/config.json" \
+    "03a616e64c6ddd4c5b83a73eb7b486e5709e5cfedeff49e5acb586c19c527736"

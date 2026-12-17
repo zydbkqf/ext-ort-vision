@@ -64,6 +64,21 @@ bool coreApiValid();
  * Called from module shutdown; session/tensor handles are not cached here. */
 void coreResetCache();
 
+/* Metadata for one model input, copied out of the borrowed ABI view. */
+struct CoreInputInfo {
+    bool valid = false;
+    int32_t dtype = PHP_ORT_TENSOR_UNDEFINED;
+    std::vector<int64_t> shape;
+    std::string error;
+};
+
+/*
+ * Inspect one model input through the ABI: dtype and row-major shape.  When
+ * the core build predates the metadata accessors the result is invalid with a
+ * descriptive error; callers fall back to the default NCHW float contract.
+ */
+CoreInputInfo sessionInputInfo(zval *sessionZ, size_t index);
+
 /*
  * Run the ABI chain against one owned input buffer:
  * session_from_zval -> tensor_from_buffer -> session_run -> read outputs,

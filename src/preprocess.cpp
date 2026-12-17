@@ -177,8 +177,8 @@ ImageBuffer resizeRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH) {
     return out;
 }
 
-ModelInput letterboxRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH,
-                        int32_t pad) {
+LetterboxCanvas letterboxBuffer(const ImageBuffer &img, int32_t dstW,
+                                int32_t dstH, int32_t pad) {
     if (img.empty() || img.width <= 0 || img.height <= 0) {
         throw DecodeError("letterbox: source image is empty");
     }
@@ -197,7 +197,7 @@ ModelInput letterboxRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH,
         throw DecodeError("letterbox: canvas buffer overflows size_t");
     }
 
-    ModelInput out;
+    LetterboxCanvas out;
     LetterboxGeo &geo = out.geo;
     geo.srcW = img.width;
     geo.srcH = img.height;
@@ -221,25 +221,43 @@ ModelInput letterboxRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH,
     ImageBuffer resized;
     resizeRgbBuffer(img, rw, rh, resized);
 
-    std::vector<uint8_t> canvas(canvasPixels * 3,
-                                static_cast<uint8_t>(pad));
+    ImageBuffer &canvas = out.buffer;
+    canvas.channels = 3;
+    canvas.width = dstW;
+    canvas.height = dstH;
+    canvas.rowStride = static_cast<size_t>(dstW) * 3;
+    canvas.data.reset(new uint8_t[canvasPixels * 3]);
+    std::memset(canvas.data.get(), static_cast<uint8_t>(pad), canvasPixels * 3);
+
     for (int32_t ry = 0; ry < rh; ++ry) {
         const uint8_t *srcRow = resized.pixelAt(0, ry);
-        uint8_t *dstRow = canvas.data() +
-            (static_cast<size_t>(geo.padY + ry) * dstW + geo.padX) * 3;
-        std::memcpy(dstRow, srcRow, static_cast<size_t>(rw) * 3);
+        uint8_t *dstRow = canvas.pixelAt(0, geo.padY + ry);
+        std::memcpy(dstRow + geo.padX * 3, srcRow, static_cast<size_t>(rw) * 3);
     }
+    return out;
+}
 
+ModelInput letterboxRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH,
+                        int32_t pad) {
+    LetterboxCanvas lc = letterboxBuffer(img, dstW, dstH, pad);
+    const ImageBuffer &canvas = lc.buffer;
+    const int32_t dstW3 = canvas.width;
+    const int32_t dstH3 = canvas.height;
+
+    ModelInput out;
+    out.geo = lc.geo;
+    out.width = dstW3;
+    out.height = dstH3;
+
+    const size_t canvasPixels = static_cast<size_t>(dstW3) * dstH3;
     out.data.resize(canvasPixels * 3);
-    out.width = dstW;
-    out.height = dstH;
 
     /* NCHW: channel-major over rows and columns, normalized to 0..1. */
     for (int32_t c = 0; c < 3; ++c) {
         const size_t channelBase = static_cast<size_t>(c) * canvasPixels;
         for (size_t i = 0; i < canvasPixels; ++i) {
             out.data[channelBase + i] =
-                static_cast<float>(canvas[i * 3 + c]) / 255.0f;
+                static_cast<float>(canvas.data[i * 3 + c]) / 255.0f;
         }
     }
     return out;

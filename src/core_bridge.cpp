@@ -263,4 +263,69 @@ CoreChainResult runOnBuffer(zval *sessionZ, const void *data, size_t dataSize,
     return res;
 }
 
+CoreInputInfo sessionInputInfo(zval *sessionZ, size_t index) {
+    CoreInputInfo res;
+    const php_ort_core_api_v1 *api = coreApi();
+    if (api == nullptr) {
+        res.error = "core API unavailable; onnxruntime core not resolvable";
+        return res;
+    }
+    if (!fieldCovered(api, offsetof(php_ort_core_api_v1, input_count)) ||
+        api->input_count == nullptr ||
+        !fieldCovered(api, offsetof(php_ort_core_api_v1, input_dtype)) ||
+        api->input_dtype == nullptr ||
+        !fieldCovered(api, offsetof(php_ort_core_api_v1, input_shape)) ||
+        api->input_shape == nullptr) {
+        res.error = "core does not expose input metadata";
+        return res;
+    }
+
+    char *err = nullptr;
+    php_ort_session_t session = api->session_from_zval(sessionZ, &err);
+    if (err != nullptr) {
+        res.error = err;
+        api->err_release(err);
+        return res;
+    }
+    if (session == nullptr) {
+        res.error = "session unresolvable";
+        return res;
+    }
+
+    size_t count = api->input_count(session, &err);
+    if (err != nullptr) {
+        res.error = err;
+        api->err_release(err);
+        return res;
+    }
+    if (index >= count) {
+        res.error = "input index out of range";
+        return res;
+    }
+
+    int32_t dtype = api->input_dtype(session, index, &err);
+    if (err != nullptr) {
+        res.error = err;
+        api->err_release(err);
+        return res;
+    }
+
+    size_t rank = 0;
+    const int64_t *shape = api->input_shape(session, index, &rank, &err);
+    if (err != nullptr) {
+        res.error = err;
+        api->err_release(err);
+        return res;
+    }
+    if (shape == nullptr || rank == 0) {
+        res.error = "input tensor shape unavailable";
+        return res;
+    }
+
+    res.dtype = dtype;
+    res.shape.assign(shape, shape + rank);
+    res.valid = true;
+    return res;
+}
+
 }  // namespace ortv

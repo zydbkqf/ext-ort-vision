@@ -31,6 +31,7 @@ struct LetterboxGeo {
     float scaleY = 1.0f; /* actual forward resize ratio Y: resizedH/srcH (metadata) */
     int32_t resizedW = 0;
     int32_t resizedH = 0;
+    bool stretch = false; /* non-uniform stretch resize; inverse maps per axis */
 };
 
 /* Owned normalized NCHW float32 buffer: 1 x 3 x dstH x dstW, channel-major. */
@@ -41,8 +42,21 @@ struct ModelInput {
     LetterboxGeo geo;
 };
 
+/* Aspect-preserving letterboxed HWC uint8 canvas plus the inverse-map geometry. */
+struct LetterboxCanvas {
+    ImageBuffer buffer;
+    LetterboxGeo geo;
+};
+
 /* Model-input pixel -> source pixel, clamped to the source extent. */
 inline void mapModelPoint(const LetterboxGeo &geo, float &x, float &y) {
+    if (geo.stretch) {
+        x = std::clamp(x * static_cast<float>(geo.srcW) / static_cast<float>(geo.dstW),
+                       0.0f, static_cast<float>(geo.srcW));
+        y = std::clamp(y * static_cast<float>(geo.srcH) / static_cast<float>(geo.dstH),
+                       0.0f, static_cast<float>(geo.srcH));
+        return;
+    }
     const float inv = geo.scale > 0.0f ? 1.0f / geo.scale : 1.0f;
     x = std::clamp((x - geo.padX) * inv, 0.0f, static_cast<float>(geo.srcW));
     y = std::clamp((y - geo.padY) * inv, 0.0f, static_cast<float>(geo.srcH));
@@ -61,6 +75,14 @@ inline void mapSourcePoint(const LetterboxGeo &geo, float &x, float &y) {
  * overflowing target size.
  */
 ImageBuffer resizeRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH);
+
+/*
+ * Letterbox `img` to dstW x dstH as an HWC uint8 canvas, padded with gray
+ * `pad` (0..255).  No normalization or channel reorder is applied; the geo
+ * carries the inverse map for model-point -> source-pixel mapping.
+ */
+LetterboxCanvas letterboxBuffer(const ImageBuffer &img, int32_t dstW,
+                                int32_t dstH, int32_t pad = 114);
 
 /*
  * Letterbox `img` to dstW x dstH, pad with gray `pad` (default 114, 0..255),

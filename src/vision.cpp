@@ -348,6 +348,9 @@ struct BridgeOptions {
     int32_t dtype = PHP_ORT_TENSOR_FLOAT;
     int32_t layout = PHP_ORT_LAYOUT_NONE;
     size_t channels = 0;
+    double scale = 1.0;
+    std::vector<double> mean;
+    std::vector<double> stdDev;
 };
 
 struct DetectorOptions {
@@ -771,20 +774,15 @@ ortv::QuadPoint lerpPoint(const ortv::QuadPoint &a, const ortv::QuadPoint &b,
         static_cast<float>(a.y + (b.y - a.y) * t)};
 }
 
-bool runSessionHead(zval *sessionZ, const std::vector<float> &data,
-                    int32_t height, int32_t width, std::vector<float> &head,
-                    std::vector<int64_t> &shape, std::string &error) {
-    BridgeOptions bopts;
-    bopts.dtype = PHP_ORT_TENSOR_FLOAT;
-    bopts.layout = PHP_ORT_LAYOUT_NONE;
-    bopts.channels = 3;
+bool runSessionRaw(zval *sessionZ, const void *data, size_t bytes,
+                   const std::vector<int64_t> &shape, const BridgeOptions &opts,
+                   std::vector<float> &head, std::vector<int64_t> &outShape,
+                   std::string &error) {
     php_ort_tensor_options_v1 abi;
-    fillAbiOptions(bopts, abi);
+    fillAbiOptions(opts, abi);
 
-    std::vector<int64_t> inputShape = {1, 3, height, width};
     ortv::CoreChainResult chain = ortv::runOnBuffer(
-        sessionZ, data.data(), data.size() * sizeof(float),
-        inputShape.data(), inputShape.size(), &abi);
+        sessionZ, data, bytes, shape.data(), shape.size(), &abi);
 
     if (!chain.runOk || chain.outputs.empty() || !chain.bytesOk) {
         error = chain.error.empty() ? "inference failed" : chain.error;
@@ -810,8 +808,21 @@ bool runSessionHead(zval *sessionZ, const std::vector<float> &data,
     }
     head.resize(out.bytes.size() / sizeof(float));
     std::memcpy(head.data(), out.bytes.data(), out.bytes.size());
-    shape = out.shape;
+    outShape = out.shape;
     return true;
+}
+
+bool runSessionHead(zval *sessionZ, const std::vector<float> &data,
+                    int32_t height, int32_t width, std::vector<float> &head,
+                    std::vector<int64_t> &shape, std::string &error) {
+    BridgeOptions bopts;
+    bopts.dtype = PHP_ORT_TENSOR_FLOAT;
+    bopts.layout = PHP_ORT_LAYOUT_NONE;
+    bopts.channels = 3;
+
+    std::vector<int64_t> inputShape = {1, 3, height, width};
+    return runSessionRaw(sessionZ, data.data(), data.size() * sizeof(float),
+                         inputShape, bopts, head, shape, error);
 }
 
 bool runSessionBatchHead(zval *sessionZ, const std::vector<float> &data,
@@ -880,9 +891,9 @@ void fillAbiOptions(const BridgeOptions &opts,
     abi.layout = opts.layout;
     abi.source_type = opts.dtype;
     abi.target_type = opts.dtype;
-    abi.scale = 1.0;
-    abi.mean = nullptr;
-    abi.std = nullptr;
+    abi.scale = opts.scale;
+    abi.mean = opts.mean.empty() ? nullptr : opts.mean.data();
+    abi.std = opts.stdDev.empty() ? nullptr : opts.stdDev.data();
     abi.channels = opts.channels;
 }
 
@@ -2315,6 +2326,9 @@ PHP_METHOD(OnnxRuntime_Vision_Document, detectMaskSession) {
     ortv::DocumentMaskOptions mopts;
     mopts.threshold = static_cast<float>(optDouble(options_z, "threshold", mopts.threshold));
     mopts.minSize = static_cast<int32_t>(optLong(options_z, "minSize", mopts.minSize));
+
+    ortv::WarpNormalize norm;
+    norm.scale = static_cast<float>(optDouble(options_z, "scale", 1.0 / 255.0));
     if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
         zval *act = zend_hash_str_find(Z_ARRVAL_P(options_z), "activation",
                                         sizeof("activation") - 1);
@@ -2330,22 +2344,58 @@ PHP_METHOD(OnnxRuntime_Vision_Document, detectMaskSession) {
             std::string(ZSTR_VAL(Z_STR_P(region))) == "largest") {
             mopts.region = ortv::DocMaskRegion::Largest;
         }
+        zval *mean = zend_hash_str_find(Z_ARRVAL_P(options_z), "mean",
+                                        sizeof("mean") - 1);
+        if (mean != nullptr && Z_TYPE_P(mean) == IS_ARRAY &&
+            Z_ARRVAL_P(mean)->nNumOfElements == 3) {
+            zval *mv;
+            ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(mean), mv) {
+                norm.mean.push_back(static_cast<float>(zval_get_double(mv)));
+            }
+            ZEND_HASH_FOREACH_END();
+        }
+        zval *sd = zend_hash_str_find(Z_ARRVAL_P(options_z), "std",
+                                      sizeof("std") - 1);
+        if (sd != nullptr && Z_TYPE_P(sd) == IS_ARRAY &&
+            Z_ARRVAL_P(sd)->nNumOfElements == 3) {
+            zval *sv;
+            ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(sd), sv) {
+                norm.stdDev.push_back(static_cast<float>(zval_get_double(sv)));
+            }
+            ZEND_HASH_FOREACH_END();
+        }
     }
 
     try {
-        ortv::ModelInput input =
-            ortv::letterboxRgb(*self->buffer, modelW, modelH, pad);
         std::vector<float> head;
         std::vector<int64_t> shape;
         std::string err;
-        if (!runSessionHead(session_z, input.data, input.height, input.width,
-                            head, shape, err)) {
-            throwDecodeError(err);
-            RETURN_THROWS();
+        ortv::LetterboxGeo geo;
+
+        const bool normalized = !norm.mean.empty() || !norm.stdDev.empty();
+        if (normalized) {
+            ortv::LetterboxCanvas canvas =
+                ortv::letterboxBuffer(*self->buffer, modelW, modelH, pad);
+            ortv::WarpTensor tensor = ortv::flattenRgb(canvas.buffer, norm);
+            geo = canvas.geo;
+            if (!runSessionHead(session_z, tensor.data, tensor.height, tensor.width,
+                                head, shape, err)) {
+                throwDecodeError(err);
+                RETURN_THROWS();
+            }
+        } else {
+            ortv::ModelInput input =
+                ortv::letterboxRgb(*self->buffer, modelW, modelH, pad);
+            geo = input.geo;
+            if (!runSessionHead(session_z, input.data, input.height, input.width,
+                                head, shape, err)) {
+                throwDecodeError(err);
+                RETURN_THROWS();
+            }
         }
 
         std::optional<ortv::DocumentResult> r =
-            ortv::detectDocumentMask(head.data(), shape, input.geo, mopts);
+            ortv::detectDocumentMask(head.data(), shape, geo, mopts);
         array_init(return_value);
         if (r.has_value()) appendDocumentRow(*return_value, *r);
     } catch (...) {
@@ -2782,19 +2832,52 @@ PHP_METHOD(OnnxRuntime_Vision_Pose, detectSession) {
     }
 
     try {
-        ortv::ModelInput input =
-            ortv::letterboxRgb(*self->buffer, modelW, modelH, pad);
+        ortv::CoreInputInfo inputInfo = ortv::sessionInputInfo(session_z, 0);
+
         std::vector<float> head;
         std::vector<int64_t> shape;
         std::string err;
-        if (!runSessionHead(session_z, input.data, input.height, input.width,
-                            head, shape, err)) {
-            throwDecodeError(err);
-            RETURN_THROWS();
+        ortv::LetterboxGeo geo;
+
+        const bool int32Hwc = inputInfo.valid &&
+            inputInfo.dtype == PHP_ORT_TENSOR_INT32 &&
+            inputInfo.shape.size() == 4 && inputInfo.shape[0] == 1;
+
+        if (int32Hwc) {
+            ortv::LetterboxCanvas canvas =
+                ortv::letterboxBuffer(*self->buffer, modelW, modelH, pad);
+            geo = canvas.geo;
+
+            const size_t pixels = static_cast<size_t>(modelW) * modelH * 3;
+            std::vector<int32_t> pixelsI32(pixels);
+            for (size_t i = 0; i < pixels; ++i) {
+                pixelsI32[i] = static_cast<int32_t>(canvas.buffer.data[i]);
+            }
+
+            BridgeOptions bopts;
+            bopts.dtype = PHP_ORT_TENSOR_INT32;
+            bopts.layout = PHP_ORT_LAYOUT_NONE;
+            bopts.channels = 3;
+            std::vector<int64_t> inputShape = {1, modelH, modelW, 3};
+            if (!runSessionRaw(session_z, pixelsI32.data(),
+                               pixelsI32.size() * sizeof(int32_t),
+                               inputShape, bopts, head, shape, err)) {
+                throwDecodeError(err);
+                RETURN_THROWS();
+            }
+        } else {
+            ortv::ModelInput input =
+                ortv::letterboxRgb(*self->buffer, modelW, modelH, pad);
+            geo = input.geo;
+            if (!runSessionHead(session_z, input.data, input.height, input.width,
+                                head, shape, err)) {
+                throwDecodeError(err);
+                RETURN_THROWS();
+            }
         }
 
         std::vector<ortv::PoseDetection> people =
-            ortv::detectMoveNet(head.data(), shape, input.geo, popts);
+            ortv::detectMoveNet(head.data(), shape, geo, popts);
         array_init(return_value);
         for (const ortv::PoseDetection &p : people) {
             zval row;

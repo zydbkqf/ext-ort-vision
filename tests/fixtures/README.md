@@ -67,6 +67,15 @@ EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8
   本地 SHA-256 `4757c4cb759b79030a9870abf29c064c2ee51e079a05700690800c81b16cf245`。
   预处理对齐 `youtureid.py`：128×256 RGB，/255 后用 ImageNet mean
   `[0.485,0.456,0.406]` / std `[0.229,0.224,0.225]`，flat 768 维 L2 归一化。
+- 成对人脸样本 `face_amy1.png` / `face_amy2.png`（同一身份两视角）与 `face_bern1.png`
+  （不同身份）：150×150 灰度已裁剪人脸，取自 `justadudewhohacks/face-api.js@0.22.2`
+  `examples/images/`（仓库代码 MIT，样片为影视截图，底层肖像许可未单独厘清），因此随
+  `sample-photo.jpg` 一样**不提交、不进包**，仅本地 `047` 阈值 PHPT 使用，缺失即 SKIP。
+  SHA-256：`amy1` `a1649b290794c11f242823ede1aa73f1ce8de0710d8aaccd9b638bcb70e9793e`、
+  `amy2` `ff21d25b38fd6534cb61c213652b88024446daa5bc201c106b815e19a0b7d426`、
+  `bern1` `2661169d2a097cd3e6a0d0b3e2e9537d25b5bbf026588ba0cb19e0fbc8ac924a`。
+  `047` 断言同人余弦 ≥ 0.363、异人余弦 < 0.363；当前为盒框回退关键点 + 灰度输入，未接真实
+  人脸检测器的 5 点对齐。
 - 也可用环境变量 `ORT_VISION_FACE_MODEL` / `ORT_VISION_EMBED_MODEL` 指向任意路径，运行
   dev 专用脚本 `dev/accept-embed.php`。验收断言会话可加载、向量有限且归一化、同图重复跑确定性
-  一致；人脸分支另核对同图余弦高于 SFace 阈值。跨视角 / 不同人的匹配阈值需配对样本，当前未覆盖。
+  一致；人脸分支另核对同图余弦高于 SFace 阈值。

@@ -73,6 +73,12 @@
 /tests/fixtures/face_rec.onnx
 /tests/fixtures/embed_model.onnx
 
+# Paired face samples for the same/different-person threshold check (third-party
+# stills, license not cleared); the threshold PHPT SKIPs when they are absent.
+/tests/fixtures/face_amy1.png
+/tests/fixtures/face_amy2.png
+/tests/fixtures/face_bern1.png
+
 # Editor / autoconf backup tilde files
 *~
 

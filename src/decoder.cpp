@@ -4,6 +4,7 @@
 
 #include "jpeg_decoder.h"
 #include "png_decoder.h"
+#include "webp_decoder.h"
 #include "vision_error.h"
 
 namespace ortv {
@@ -18,6 +19,11 @@ bool sniffFormat(const uint8_t *bytes, size_t length, ImageFormat &out) {
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
     if (length >= 8 && std::memcmp(bytes, pngSignature, 8) == 0) {
         out = ImageFormat::Png;
+        return true;
+    }
+    if (length >= 12 && std::memcmp(bytes, "RIFF", 4) == 0 &&
+        std::memcmp(bytes + 8, "WEBP", 4) == 0) {
+        out = ImageFormat::Webp;
         return true;
     }
     return false;
@@ -38,12 +44,13 @@ bool decodeImage(const uint8_t *bytes, size_t length,
 
         ImageFormat format;
         if (!sniffFormat(bytes, length, format)) {
-            throw DecodeError("unsupported image format (v1 supports JPEG and PNG)");
+            throw DecodeError("unsupported image format (JPEG, PNG, WebP)");
         }
 
         switch (format) {
             case ImageFormat::Jpeg: decodeJpeg(bytes, length, limits, out); break;
             case ImageFormat::Png: decodePng(bytes, length, limits, out); break;
+            case ImageFormat::Webp: decodeWebp(bytes, length, limits, out); break;
         }
         return true;
     } catch (const DecodeError &e) {

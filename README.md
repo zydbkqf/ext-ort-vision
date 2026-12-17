@@ -2,7 +2,7 @@
 
 A Zend C++ satellite extension that sits on top of the
 [`onnxruntime`](https://github.com/zydbkqf/ext-onnxruntime) core extension. It
-decodes JPEG/PNG images into an owned RGB buffer, applies letterbox resize and
+decodes JPEG/PNG/WebP images into an owned RGB buffer, applies letterbox resize and
 NCHW normalisation, runs inference through the core ABI, and decodes the YOLO
 head with class-aware NMS and inverse letterbox coordinate mapping. It does not
 link against ORT or the core extension directly: the versioned core C ABI is
@@ -28,12 +28,13 @@ instead of failing at load time.
   | libjpeg-turbo (or a compatible IJG libjpeg) | `libjpeg` | libjpeg-turbo 2.x / IJG 8 | JPEG decode |
   | libpng | `libpng` | 1.6 | PNG decode |
   | zlib | system / libpng dependency | 1.2 | PNG inflate |
+  | libwebp *(optional)* | `libwebp` | 1.0 | WebP decode; omitted builds compile the codec out |
 
   Install examples:
 
-  - macOS (Homebrew): `brew install jpeg-turbo libpng pkg-config`
-  - Debian/Ubuntu: `sudo apt-get install pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev`
-  - Fedora/RHEL: `sudo dnf install pkg-config libjpeg-turbo-devel libpng-devel zlib-devel`
+  - macOS (Homebrew): `brew install jpeg-turbo libpng pkg-config webp`
+  - Debian/Ubuntu: `sudo apt-get install pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev libwebp-dev`
+  - Fedora/RHEL: `sudo dnf install pkg-config libjpeg-turbo-devel libpng-devel zlib-devel libwebp-devel`
 
 The GD adapter (`Image::fromGd`) needs the PHP **GD** extension loaded at
 runtime; it is resolved lazily and reports unavailable otherwise. GD is never a
@@ -46,9 +47,14 @@ unavailable.
 
 ```sh
 phpize
-./configure
+./configure --with-webp   # omit --with-webp to build without WebP
 make -j"$(nproc)"
 ```
+
+`--with-webp[=DIR]` follows the same three-state model as the core extension:
+`=DIR` points at a WebP SDK root, a bare option searches the system package
+through `pkg-config`, and omitting it compiles the WebP decoder out (a stub
+reports unavailable at runtime). JPEG/PNG remain required.
 
 The core public header is taken from the sibling core checkout
 (`../ext-onnxruntime/include`) when it has not been installed into the PHP
@@ -103,19 +109,19 @@ path. The primary entry point remains `Detector::detect`.
 ## Distribution and runtime dependencies
 
 A source-built module links **dynamically** against the system `libjpeg`,
-`libpng16` and `zlib`. On a source install those shared libraries must be
-present at runtime alongside the module.
+`libpng16`, `zlib`, and (when built with `--with-webp`) `libwebp`. On a source
+install those shared libraries must be present at runtime alongside the module.
 
 Prebuilt/binary packages must either:
 
 - bundle the required decode libraries into the package and set an appropriate
   rpath / library search path, or
 - declare them as platform runtime dependencies (for example the matching
-  `libjpeg-turbo`, `libpng` and `zlib` system packages) so the package manager
-  installs them.
+  `libjpeg-turbo`, `libpng`, `zlib` and `libwebp` system packages) so the
+  package manager installs them.
 
 The module itself does not embed or redistribute libjpeg-turbo, libpng, zlib,
-ORT, or any model weights.
+libwebp, ORT, or any model weights.
 
 ## What is not packaged
 

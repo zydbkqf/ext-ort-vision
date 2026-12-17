@@ -34,6 +34,55 @@ PHP_ADD_LIBRARY_WITH_PATH([png16], [$PNG_LIBDIR], [ORT_VISION_SHARED_LIBADD])
 dnl zlib is pulled in by libpng; link it explicitly for the standalone build.
 PHP_ADD_LIBRARY([z], [1], [ORT_VISION_SHARED_LIBADD])
 
+dnl --- WebP (optional, libwebp) ----------------------------------------------
+dnl Three states, mirroring core's --with-onnxruntime:
+dnl   omit      -> codec compiled out, a stub reports unavailable; no HAVE_WEBP.
+dnl   bare      -> pkg-config locates the system libwebp.
+dnl   =DIR      -> explicit SDK root carrying webp/decode.h and libwebp.
+dnl JPEG/PNG stay required; WebP must never gate the self-decode path.
+PHP_ARG_WITH([webp],
+  [whether to build with WebP decode support],
+  [AS_HELP_STRING([--with-webp[=DIR]],
+    [WebP decode: DIR = SDK with headers/libs; bare option = search the system package; omit entirely = build without WebP])],
+  [no], [no])
+
+PHP_WEBP_INCDIR=""
+PHP_WEBP_LIBDIR=""
+if test "$PHP_WEBP" != "no"; then
+  case "$PHP_WEBP" in
+    yes)
+      if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libwebp 2>/dev/null; then
+        PHP_WEBP_INCDIR="$(pkg-config --variable=includedir libwebp)"
+        PHP_WEBP_LIBDIR="$(pkg-config --variable=libdir libwebp)"
+      fi
+      ;;
+    *)
+      PHP_WEBP_ROOT="$PHP_WEBP"
+      if test ! -d "$PHP_WEBP_ROOT"; then
+        AC_MSG_ERROR([WebP SDK directory does not exist: $PHP_WEBP_ROOT])
+      fi
+      for ortv_cand in "$PHP_WEBP_ROOT/include" "$PHP_WEBP_ROOT"; do
+        if test -f "$ortv_cand/webp/decode.h"; then
+          PHP_WEBP_INCDIR="$ortv_cand"
+          break
+        fi
+      done
+      for ortv_cand_lib in "$PHP_WEBP_ROOT/lib" "$PHP_WEBP_ROOT"; do
+        if ls "$ortv_cand_lib"/libwebp.* >/dev/null 2>&1; then
+          PHP_WEBP_LIBDIR="$ortv_cand_lib"
+          break
+        fi
+      done
+      ;;
+  esac
+  if test -z "$PHP_WEBP_INCDIR" || test -z "$PHP_WEBP_LIBDIR"; then
+    AC_MSG_ERROR([WebP development files (webp/decode.h, libwebp) not found; pass --with-webp=DIR, a bare --with-webp for pkg-config, or omit --with-webp to build without WebP])
+  fi
+  PHP_ADD_INCLUDE([$PHP_WEBP_INCDIR])
+  PHP_ADD_LIBRARY_WITH_PATH([webp], [$PHP_WEBP_LIBDIR], [ORT_VISION_SHARED_LIBADD])
+  AC_DEFINE([HAVE_WEBP], [1], [Build with WebP decode support])
+fi
+
 dnl Let the platform pick its default C++ runtime, like the core extension.
 case $host_os in
   darwin*|freebsd*|openbsd*|netbsd*)
@@ -75,6 +124,6 @@ dnl Export the accumulated shared-module library line so it reaches the link.
 PHP_SUBST([ORT_VISION_SHARED_LIBADD])
 
 PHP_NEW_EXTENSION([ort_vision],
-  [src/vision.cpp src/image_buffer.cpp src/decoder.cpp src/jpeg_decoder.cpp src/png_decoder.cpp src/exif_orientation.cpp src/gd_adapter.cpp src/core_bridge.cpp src/preprocess.cpp src/detection.cpp],
+  [src/vision.cpp src/image_buffer.cpp src/decoder.cpp src/jpeg_decoder.cpp src/png_decoder.cpp src/webp_decoder.cpp src/exif_orientation.cpp src/gd_adapter.cpp src/core_bridge.cpp src/preprocess.cpp src/detection.cpp],
   [$ext_shared],,
   [-std=c++17 -DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])

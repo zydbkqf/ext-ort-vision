@@ -53,6 +53,8 @@
    <file name="src/preprocess.h" role="src"/>
    <file name="src/vision.cpp" role="src"/>
    <file name="src/vision_error.h" role="src"/>
+   <file name="src/webp_decoder.cpp" role="src"/>
+   <file name="src/webp_decoder.h" role="src"/>
    <file name="tests/001-jpeg-decode.phpt" role="test"/>
    <file name="tests/002-png-decode.phpt" role="test"/>
    <file name="tests/003-png-alpha.phpt" role="test"/>
@@ -71,6 +73,8 @@
    <file name="tests/018-yolo-head-finite.phpt" role="test"/>
    <file name="tests/019-png-interlace.phpt" role="test"/>
    <file name="tests/020-resize-linear.phpt" role="test"/>
+   <file name="tests/021-webp-decode.phpt" role="test"/>
+   <file name="tests/022-webp-alpha.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -90,8 +94,10 @@
    <file name="tests/fixtures/oversized-pixels.png" role="test"/>
    <file name="tests/fixtures/oversized.png" role="test"/>
    <file name="tests/fixtures/palette.png" role="test"/>
+   <file name="tests/fixtures/palette.webp" role="test"/>
    <file name="tests/fixtures/rgb.jpg" role="test"/>
    <file name="tests/fixtures/rgba.png" role="test"/>
+   <file name="tests/fixtures/rgba.webp" role="test"/>
    <file name="tests/fixtures/resize-ramp.png" role="test"/>
    <file name="tests/fixtures/resize-ramp.ref.3x4.bin" role="test"/>
    <file name="tests/fixtures/resize-blocks.png" role="test"/>

@@ -1,7 +1,7 @@
 /*
  * Decoder dispatch: sniff the container format and hand the staged bytes to
- * the matching JPEG / PNG adapter.  GD is a separate adapter and is never on
- * this path.
+ * the matching JPEG / PNG / WebP adapter.  GD is a separate adapter and is
+ * never on this path.
  */
 
 #ifndef PHP_ORT_VISION_DECODER_H
@@ -15,7 +15,7 @@
 
 namespace ortv {
 
-enum class ImageFormat { Jpeg, Png };
+enum class ImageFormat { Jpeg, Png, Webp };
 
 /* Identify the format from the leading bytes.  Returns false when the magic
  * does not match a v1-supported container. */

@@ -262,12 +262,33 @@ def write_resize_sources():
         )
 
 
+def write_webps() -> None:
+    # Lossless WebP round-trips exact RGB/RGBA, so the decode pixels match the
+    # source PNG values.  cwebp is a maintainer-only tool; the committed .webp
+    # binaries are what the PHPT reads in CI.
+    palette = _png(2, 2, 3, 8, [bytes([0, 0]), bytes([0, 0])], [[200, 100, 50]])
+    rgba_rows = [
+        bytes([255, 0, 0, 128, 0, 0, 0, 0]),
+        bytes([0, 0, 0, 0, 0, 0, 255, 255]),
+    ]
+    rgba = _png(2, 2, 6, 8, rgba_rows)
+    for name, png in [("palette.webp", palette), ("rgba.webp", rgba)]:
+        tmp = BASE / (name + ".png.tmp")
+        tmp.write_bytes(png)
+        subprocess.run(
+            ["cwebp", "-lossless", "-quiet", str(tmp), "-o", str(BASE / name)],
+            check=True,
+        )
+        tmp.unlink()
+
+
 def main() -> None:
     write_jpegs()
     write_exif_jpeg()
     write_interlace_png()
     write_pngs()
     write_resize_sources()
+    write_webps()
 
 
 if __name__ == "__main__":

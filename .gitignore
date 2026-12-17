@@ -90,6 +90,10 @@
 /tests/fixtures/ocr-v6/
 /tests/fixtures/ocr-sample.jpg
 
+# Real backlog-head weights (third-party, not packaged); the e2e PHPTs SKIP when
+# they are absent.  Reconstruct locally from the hash/notes in fixtures README.
+/tests/fixtures/real-backlog/
+
 # Editor / autoconf backup tilde files
 *~
 

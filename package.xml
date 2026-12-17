@@ -139,6 +139,7 @@
   <file name="tests/058-pose-session.phpt" role="test"/>
   <file name="tests/059-segmenter-session.phpt" role="test"/>
   <file name="tests/060-ocr-recognize-contract.phpt" role="test"/>
+  <file name="tests/061-segmenter-yolov8seg-real.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

@@ -106,3 +106,10 @@ fetch yolo11n.onnx \
 fetch sample-photo.jpg \
     "https://cdn.jsdelivr.net/gh/ultralytics/ultralytics@main/ultralytics/assets/bus.jpg" \
     "c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63"
+
+# YOLOv8n-seg instance segmentation (third-party ONNX mirror; AGPL-3.0 weights,
+# not redistributed in the MIT package). NCHW float [1,3,640,640] -> predictions
+# [1,ch,8400] + prototypes [1,32,160,160].
+fetch real-backlog/seg_yolov8n-seg.onnx \
+    "https://hf-mirror.com/mobilint/YOLOv8n-seg/resolve/main/yolov8n-seg.onnx" \
+    "cb1e689c548b3fa019691c9c1762f38a76276981ce75d31f6c5aae396dbff78b"

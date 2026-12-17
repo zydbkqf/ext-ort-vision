@@ -305,11 +305,12 @@ libwebp, giflib, libavif, ORT, or any model weights.
 ## What is not packaged
 
 - The real model weights and photo samples are gitignored fixtures: the YOLOv11n
-  ONNX, the AGPL-licensed natural-photo sample, and the PP-OCRv4/v5/v6 ONNX +
-  dictionaries. The end-to-end PHPTs skip when they are absent;
-  `tests/fetch-model-fixtures.sh` fetches them from fixed trusted sources
-  (raw GitHub / jsDelivr / RapidOCR ModelScope registry) and verifies their
-  SHA-256 checksums instead of shipping them in the release tarball. The OCR
-  source registry and per-file hashes are listed in `tests/fixtures/README.md`.
+  ONNX, the YOLOv8n-seg ONNX, the AGPL-licensed natural-photo sample, and the
+  PP-OCRv4/v5/v6 ONNX + dictionaries. The end-to-end PHPTs skip when they are
+  absent; `tests/fetch-model-fixtures.sh` fetches them from fixed trusted sources
+  (raw GitHub / jsDelivr / HuggingFace mirror / RapidOCR ModelScope registry)
+  and verifies their SHA-256 checksums instead of shipping them in the release
+  tarball. The source registry and per-file hashes are listed in
+  `tests/fixtures/README.md`.
 - Development scratch files, benchmarks and local tooling are not part of the
   PECL package.

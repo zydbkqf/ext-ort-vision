@@ -142,3 +142,25 @@ ONNX 模型上游为 PaddleOCR 官方模型，Apache-2.0；字典为上游字符
 `052`/`053`/`054` 断言：区域与文本框落在图内、分数有限且在 `[0,1]`、旋转仅 `0/180`、主文本行
 「强力去污符合国标」被识别、同图重复跑文本确定性一致。det 输入尺寸随版本/档位不同，必须按模型
 导出值传 `modelW/modelH`，不写死 640。
+
+## Backlog 头真实权重（`real-backlog/`，本地-only、不进包）
+
+第三方权重不进仓库、不进分发包；对应 e2e PHPT 缺失即 SKIP。经 Astrill 代理从 hf-mirror / HF
+CDN 拉取，SHA-256 钉死在 `fetch-model-fixtures.sh`（已接入的）与下方记录（待对齐的）。
+
+| 文件 | 状态 | 输入契约 | SHA-256 |
+| --- | --- | --- | --- |
+| `seg_yolov8n-seg.onnx` | 已验收（`061`） | NCHW float `[1,3,640,640]` → predictions `[1,ch,8400]` + prototypes `[1,32,160,160]` | `cb1e689c548b3fa019691c9c1762f38a76276981ce75d31f6c5aae396dbff78b` |
+| `doc_mask_db_mobilenetv3.onnx` | 已下载，预处理待对齐 | NCHW float `[1,3,1024,1024]` → logits `[1,1,1024,1024]`；DocTR mean `[0.798,0.785,0.772]`、std `[0.264,0.2749,0.287]`、拉伸（非 letterbox） | `4987e7bdea372559808bd5add85fda10e179dc639696fb489e59a197a25b4c64` |
+| `pose_movenet_lightning.onnx` | 已下载，输入 dtype/布局待对齐 | **NHWC int32** `[1,192,192,3]`，原始 0–255（scale 1、无 mean/std）→ `[1,1,17,3]` | `1ad4f8d6c2f776a9967db3993c9ca740bc350104f9d37c151dc183fc29a464ad` |
+
+来源：
+- seg：`https://hf-mirror.com/mobilint/YOLOv8n-seg/resolve/main/yolov8n-seg.onnx`（Ultralytics YOLOv8-seg，AGPL-3.0）。
+- mask：`https://hf-mirror.com/Felix92/onnxtr-db-mobilenet-v3-large/resolve/main/model.onnx`（DocTR DB MobileNetV3-Large 社区 ONNX 转换）。
+- pose：`https://hf-mirror.com/Xenova/movenet-singlepose-lightning/resolve/main/onnx/model.onnx`（MoveNet Lightning，TF Hub 社区 ONNX 转换）。
+
+待对齐项：
+- **mask**：现有 `detectMaskSession` 走 letterbox + 固定 `/255`，缺 DocTR mean/std 与拉伸缩放选项；当前可跑通会话但掩膜质量未按官方归一化核对。
+- **pose**：现有桥只发 NCHW float32；模型要 NHWC int32 原始像素，需桥接层补 int32 源/目标类型与 HWC 布局（core ABI 已支持 `PHP_ORT_TENSOR_INT32` / `PHP_ORT_LAYOUT_HWC`）。
+- **classifier**：尚无核验过的公开 ImageNet ONNX 源（Xenova 仓库 ONNX 位于子目录，待挑定 NCHW float32 合同图）。
+- **document-quad**：无公开权重，仅合同图覆盖。

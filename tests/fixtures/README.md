@@ -30,6 +30,13 @@
 | `unsupported.bin` | GIF 魔数字节，不支持的容器格式 |
 | `embed_mean.onnx` | 无权重 ReduceMean 合同图（1×3×112×112 → 1×3×1×1），供 `embed`/`recognize` 编排走真实 core ABI 会话；由 `gen_embed_mean.py` 生成 |
 | `face_detect_contract.onnx` | 无权重双输出合同图（1×3×128×128 → reg `[1,896,16]` / cls `[1,896,1]`，常量点燃 anchor 0），供 `detectFaces` 会话 runner 走真实 core ABI 会话；由 `gen_face_detect_contract.py` 生成 |
+| `classifier_contract.onnx` | 无权重分类合同图（1×3×224×224 → `[1,3]` 常量 logits），供 `Classifier::predict` 会话 runner；由 `gen_head_contracts.py` 生成 |
+| `document_quad_contract.onnx` | 无权重角点回归合同图（1×3×128×128 → `[1,8]` 归一化四角），供 `Document::detectQuadSession`；由 `gen_head_contracts.py` 生成 |
+| `document_mask_contract.onnx` | 无权重掩膜合同图（1×3×128×128 → `[1,1,10,10]` 前景块），供 `Document::detectMaskSession`；由 `gen_head_contracts.py` 生成 |
+| `pose_contract.onnx` | 无权重 MoveNet 合同图（1×3×192×192 → `[1,17,3]` 关节常量），供 `Pose::detectSession`；由 `gen_head_contracts.py` 生成 |
+| `segmenter_contract.onnx` | 无权重 YOLOv8-seg 双输出合同图（1×3×640×640 → predictions `[1,37,2]` / prototypes `[1,32,4,4]`），供 `Segmenter::segmentSession`；由 `gen_head_contracts.py` 生成 |
+| `ocr_rec_contract.onnx` | 无权重 CTC 合同图（1×3×48×320 → `[1,4,4]`，charset `['a','b']`，解码 `ab`），供 `Ocr::recognize` 编排走真实 ABI 会话；由 `gen_head_contracts.py` 生成 |
+| `ocr_cls_contract.onnx` | 无权重方向分类合同图（1×3×48×196 → `[1,2]`，argmax 1 即 180），供 `recognize` 的可选方向会话；由 `gen_head_contracts.py` 生成 |
 
 二进制由 `generate.py` 重新生成（JPEG 与隔行 PNG 编码依赖 ImageMagick `magick`，其余 PNG/字节 fixture 用 Python `zlib`/`struct`）：
 
@@ -46,6 +53,11 @@ resize 参考字节由 `gen_resize_refs.py` 用 OpenCV `INTER_LINEAR` 生成，�
 `face_detect_contract.onnx` 由 `gen_face_detect_contract.py` 生成：
 
     python3 tests/fixtures/gen_face_detect_contract.py
+
+`classifier/document-quad/document-mask/pose/segmenter` 五张合同图由
+`gen_head_contracts.py` 一次生成（需要 `onnx` Python 包）：
+
+    python3 tests/fixtures/gen_head_contracts.py
 
 `face_detect.onnx` 由 `gen_face_detect_surgery.py` 手术第三方 Barracuda ONNX 生成（需要
 `onnx` Python 包；源权重本地放置，不入库）：
@@ -101,27 +113,31 @@ EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8
 
 训练权重与字典不进仓库、不进分发包；`052`/`053`/`054` 在夹具缺失时自动 SKIP。三组共用
 样本 `ocr-sample.jpg`（323×430 JPEG，电商促销图），SHA-256
-`b94c1bf68af9ceb3c550b86931d7b48d4181c26c9f5ace2492e64042f36a02ca`。权重为本地放置的
-PaddleOCR/RapidOCR ONNX 导出，可复现下载源待补；下列 SHA 用于核对本地夹具未被调换。
+`b94c1bf68af9ceb3c550b86931d7b48d4181c26c9f5ace2492e64042f36a02ca`，本地拍摄样本、无公开下载源。
+
+ONNX 与字典均来自 RapidAI/RapidOCR `v3.10.0` ModelScope 注册表（`default_models.yaml` 中
+`model_key → model_dir + SHA256`），由 `tests/fetch-model-fixtures.sh` 按下方 SHA 校验拉取；
+基础地址：`https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0`。
+ONNX 模型上游为 PaddleOCR 官方模型，Apache-2.0；字典为上游字符表资源（`dict_url`，不属模型许可声明范围）。
 
 统一契约：det 输入 `[1,3,H,W]` 动态宽高、输出 DB 概率图 `[1,1,H,W]`；rec 输入 `[1,3,48,W]`、
 输出 `[1,T,C]`，CTC 字典布局 `[blank, ...dict, " "]`（`C = dict + 2`）；归一化 /255、mean/std
 0.5；blank 索引 0。
 
 - `ocr-v4/`：det 640×640，cls 196×48 角度分类器。charset 6623。
-  - `det.onnx` `d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9`
-  - `rec.onnx` `48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b`
-  - `cls.onnx` `e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c`
-  - `dict.txt` `28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7`
+  - `det.onnx` `d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9` — `onnx/PP-OCRv4/det/ch_PP-OCRv4_det_mobile.onnx`
+  - `rec.onnx` `48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b` — `onnx/PP-OCRv4/rec/ch_PP-OCRv4_rec_mobile.onnx`
+  - `cls.onnx` `e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c` — `onnx/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx`
+  - `dict.txt` `28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7` — `paddle/PP-OCRv4/rec/ch_PP-OCRv4_rec_mobile/ppocr_keys_v1.txt`
 - `ocr-v5/`：det 960×960，cls 固定 80×160。charset 18383。
-  - `det.onnx` `4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae`
-  - `rec.onnx` `5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5`
-  - `cls.onnx` `54379ae5174d026780215fc748a7f31910dee36818e63d49e17dc598ecc82df7`
-  - `dict.txt` `d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b`
-- `ocr-v6/`：det 480×480，无角度分类器。charset 6904。
-  - `det.onnx` `f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5`
-  - `rec.onnx` `e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b`
-  - `dict.txt` `c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd`
+  - `det.onnx` `4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae` — `onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx`
+  - `rec.onnx` `5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5` — `onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile.onnx`
+  - `cls.onnx` `54379ae5174d026780215fc748a7f31910dee36818e63d49e17dc598ecc82df7` — `onnx/PP-OCRv5/cls/ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx`
+  - `dict.txt` `d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b` — `paddle/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile/ppocrv5_dict.txt`
+- `ocr-v6/`：det 480×480，tiny 档，无角度分类器。charset 6904。
+  - `det.onnx` `f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5` — `onnx/PP-OCRv6/det/PP-OCRv6_det_tiny.onnx`
+  - `rec.onnx` `e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b` — `onnx/PP-OCRv6/rec/PP-OCRv6_rec_tiny.onnx`
+  - `dict.txt` `c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd` — `paddle/PP-OCRv6/rec/PP-OCRv6_rec_tiny/ppocrv6_tiny_dict.txt`
 
 `052`/`053`/`054` 断言：区域与文本框落在图内、分数有限且在 `[0,1]`、旋转仅 `0/180`、主文本行
 「强力去污符合国标」被识别、同图重复跑文本确定性一致。det 输入尺寸随版本/档位不同，必须按模型

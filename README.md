@@ -128,6 +128,12 @@ time.
 `softmax` (true), `topK` (1; clamped to the label table size). This is the
 generic image classifier; the OCR angle classifier stays on `Ocr::classifyHead`.
 
+`Classifier::predict(session, image, labels, options)` runs the frame through a
+generic classifier session: the frame is stretched to `width`/`height` (default
+224), normalized (`scale` 1/255; empty `mean`/`std` are 0/1, three-entry arrays),
+passed to the session, then ranked through the same `softmax`/`topK` options.
+Returns the same `{index, score, label}` rows as `classify`.
+
 ### Embedding heads
 
 `Embedder::vector(bytes, shape, options)` reduces a raw float32 output to one
@@ -244,8 +250,29 @@ as `Detector::detect`:
   `classifierLabels` (`["0","180"]`), `classifierWidth` (196),
   `classifierHeight` (48), `classifierSoftmax`, `classifierMinScore` (0 = flip
   to 180 on argmax 1; otherwise only when that class's score reaches the
-  threshold); index 1 rotates the quad 180° and reports `rotation: 180`.
+  threshold), `classifierMinSize` (0 = no size guard; skip the angle session
+  for a strip whose smaller source-pixel edge is below it, so tiny fragments
+  are not flipped on an unreadable sliver); index 1 rotates the quad 180° and
+  reports `rotation: 180`.
   Model weights are not packaged.
+
+The backlog specialized heads also expose session runners mirroring the byte
+decoders; each letterboxes the frame, runs the session, and returns the same row
+shape as the corresponding raw head:
+
+- `Document::detectQuadSession(session, image, options)` — corner regressor
+  session; same row as `Document::detectQuad`. Options: `modelW/modelH` (128),
+  `pad`, `normalized`, `score`.
+- `Document::detectMaskSession(session, image, options)` — boundary mask
+  session; same row as `Document::detectMask`. Options: `modelW/modelH` (128),
+  `pad`, `threshold`, `minSize`, `activation`, `region`.
+- `Pose::detectSession(session, image, options)` — MoveNet session; same rows
+  as `Pose::detect`. Options: `modelW/modelH` (192), `pad`, `normalized`,
+  `keypointThreshold`, `personThreshold`.
+- `Segmenter::segmentSession(session, image, options)` — YOLOv8-seg session,
+  pairing the predictions and prototype outputs; same rows as
+  `Segmenter::segment`. Options: `modelW/modelH` (640), `pad`, plus the
+  segmenter thresholds.
 
 ## Platforms
 
@@ -277,9 +304,12 @@ libwebp, giflib, libavif, ORT, or any model weights.
 
 ## What is not packaged
 
-- The real YOLOv11n ONNX model and the AGPL-licensed natural-photo sample are
-  gitignored fixtures. The end-to-end PHPTs skip when they are absent; CI
-  fetches them from fixed trusted sources and verifies their checksums instead
-  of shipping them in the release tarball.
+- The real model weights and photo samples are gitignored fixtures: the YOLOv11n
+  ONNX, the AGPL-licensed natural-photo sample, and the PP-OCRv4/v5/v6 ONNX +
+  dictionaries. The end-to-end PHPTs skip when they are absent;
+  `tests/fetch-model-fixtures.sh` fetches them from fixed trusted sources
+  (raw GitHub / jsDelivr / RapidOCR ModelScope registry) and verifies their
+  SHA-256 checksums instead of shipping them in the release tarball. The OCR
+  source registry and per-file hashes are listed in `tests/fixtures/README.md`.
 - Development scratch files, benchmarks and local tooling are not part of the
   PECL package.

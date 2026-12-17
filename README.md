@@ -119,8 +119,10 @@ time.
 ### OCR
 
 The `Ocr` class mirrors the two-stage PaddleOCR / CRNN split: a DB text-line
-detector and a CTC recognizer. The pure head decoders take raw float32 bytes and
-a shape, so they can be composed without an ORT session:
+detector and a CTC recognizer. It targets PP-OCRv4/v5 and RapidOCR weights;
+PP-OCRv6 uses the same DB + CTC inference contract and is added once its ONNX
+export is verified. The pure head decoders take raw float32 bytes and a shape,
+so they can be composed without an ORT session:
 
 - `Ocr::decodeDbHead(bytes, shape, options)` — binarize a `[1,1,H,W]` or
   `[1,H,W]` probability map into ordered quads, mapped back through the
@@ -134,8 +136,8 @@ The session orchestration drives a loaded core session through the same bridge
 as `Detector::detect`:
 
 - `Ocr::detectLines(session, image, options)` — letterbox to the DB model size,
-  run the session, decode regions. Options: `modelW/modelH` (640), `pad`, plus
-  the DB options above.
+  run the session, decode regions. Options: `modelW/modelH` (must match the
+  export; defaults 640), `pad`, plus the DB options above.
 - `Ocr::recognize(session, image, charset, regions, options)` — warp each
   region's quad into a horizontal strip, run the recognizer, and return
   `{text, score, rotation, box}` per line. A region carries a `quad` of four

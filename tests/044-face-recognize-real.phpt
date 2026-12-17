@@ -12,12 +12,20 @@ use OnnxRuntime\Session;
 use OnnxRuntime\Vision\Image;
 use OnnxRuntime\Vision\Face;
 
+/* OpenCV FaceRecognizerSF.alignCrop/feature feed the aligned RGB crop as raw
+ * 0..255 floats (blobFromImage scalefactor=1, mean=0); do not apply the [-1,1]
+ * face normalization here.  Cosine match threshold from the SFace demo is
+ * 0.363; this PHPT only repeats the same frame, so the identity cosine must be
+ * near one and comfortably above that threshold. */
+const SFACE_COSINE_THRESHOLD = 0.363;
+
 $session = new Session(__DIR__ . '/fixtures/face_rec.onnx');
 $image = Image::fromBytes(file_get_contents(__DIR__ . '/fixtures/rgb.jpg'));
 $region = [['box' => ['x' => 0, 'y' => 0, 'width' => 2, 'height' => 2]]];
+$options = ['scale' => 1.0];
 
-$first = Face::recognize($session, $image, $region)[0];
-$second = Face::recognize($session, $image, $region)[0];
+$first = Face::recognize($session, $image, $region, $options)[0];
+$second = Face::recognize($session, $image, $region, $options)[0];
 
 echo 'dim=', $first['dimensions'], "\n";
 echo 'count=', count($first['data']), "\n";
@@ -40,6 +48,7 @@ foreach ($first['data'] as $i => $v) {
 }
 $cosine = $na > 0.0 && $nb > 0.0 ? $dot / sqrt($na * $nb) : 0.0;
 echo 'repeat-cosine=', round($cosine, 6), "\n";
+echo 'above-threshold=', $cosine >= SFACE_COSINE_THRESHOLD ? 'yes' : 'no', "\n";
 ?>
 --EXPECT--
 dim=128
@@ -47,3 +56,4 @@ count=128
 finite=yes
 norm=1
 repeat-cosine=1
+above-threshold=yes

@@ -60,7 +60,13 @@ EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8
   Apache-2.0，来源 `opencv/opencv_zoo` `models/face_recognition_sface/`。该仓权重走 Git LFS，
   raw 链接只返回指针，需 `git lfs clone` 或自行放置；本地 SHA-256
   `2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a`。
-- `embed_model.onnx`：可选的通用图像向量模型，占位槽位，当前未随附。
+  预处理对齐 OpenCV `FaceRecognizerSF`：5 点相似变换对齐到 112×112，RGB，喂入 raw 0..255
+  float（`blobFromImage` scalefactor=1、mean=0），**不做** [-1,1] 归一化；同人余弦阈值 0.363。
+- `embed_model.onnx`：OpenCV Zoo 的 YoutuReID 行人重识别向量模型（int8 量化，1×3×256×128 →
+  1×768），Apache-2.0，来源 `opencv/opencv_zoo` `models/person_reid_youtureid/`，同样走 LFS；
+  本地 SHA-256 `4757c4cb759b79030a9870abf29c064c2ee51e079a05700690800c81b16cf245`。
+  预处理对齐 `youtureid.py`：128×256 RGB，/255 后用 ImageNet mean
+  `[0.485,0.456,0.406]` / std `[0.229,0.224,0.225]`，flat 768 维 L2 归一化。
 - 也可用环境变量 `ORT_VISION_FACE_MODEL` / `ORT_VISION_EMBED_MODEL` 指向任意路径，运行
-  dev 专用脚本 `dev/accept-embed.php`。验收只断言会话可加载、向量有限且归一化、同图重复跑
-  确定性一致，不锁定身份/同人余弦阈值。
+  dev 专用脚本 `dev/accept-embed.php`。验收断言会话可加载、向量有限且归一化、同图重复跑确定性
+  一致；人脸分支另核对同图余弦高于 SFace 阈值。跨视角 / 不同人的匹配阈值需配对样本，当前未覆盖。

@@ -40,6 +40,7 @@ extern "C" {
 #include "segmentation.h"
 #include "embedding.h"
 #include "face_align.h"
+#include "tracker.h"
 #include "vision_error.h"
 
 namespace {
@@ -50,12 +51,14 @@ zend_class_entry *detection_result_ce = nullptr;
 zend_class_entry *text_region_ce = nullptr;
 zend_class_entry *text_line_ce = nullptr;
 zend_class_entry *ocr_ce = nullptr;
+zend_class_entry *tracker_ce = nullptr;
 zend_class_entry *decode_exception_ce = nullptr;
 zend_object_handlers image_handlers;
 zend_object_handlers detection_handlers;
 zend_object_handlers result_handlers;
 zend_object_handlers region_handlers;
 zend_object_handlers line_handlers;
+zend_object_handlers tracker_handlers;
 
 static void throwDecodeError(const std::string &message);
 static void convertCppException();
@@ -88,6 +91,12 @@ ortv::zend::TextLineObject *lineObjectFromZendObject(zend_object *object) {
     return reinterpret_cast<ortv::zend::TextLineObject *>(
         reinterpret_cast<char *>(object) -
         offsetof(ortv::zend::TextLineObject, std));
+}
+
+ortv::zend::TrackerObject *trackerObjectFromZendObject(zend_object *object) {
+    return reinterpret_cast<ortv::zend::TrackerObject *>(
+        reinterpret_cast<char *>(object) -
+        offsetof(ortv::zend::TrackerObject, std));
 }
 
 zend_object *imageCreateObject(zend_class_entry *ce) {
@@ -276,6 +285,23 @@ zend_object *lineCloneObject(zend_object *object) {
     return clone;
 }
 
+zend_object *trackerCreateObject(zend_class_entry *ce) {
+    auto *object = reinterpret_cast<ortv::zend::TrackerObject *>(
+        zend_object_alloc(sizeof(ortv::zend::TrackerObject), ce));
+    object->tracker = nullptr;
+    zend_object_std_init(&object->std, ce);
+    object->std.handlers = &tracker_handlers;
+    object_properties_init(&object->std, ce);
+    return &object->std;
+}
+
+void trackerFreeObject(zend_object *object) {
+    auto *self = trackerObjectFromZendObject(object);
+    delete self->tracker;
+    self->tracker = nullptr;
+    zend_object_std_dtor(&self->std);
+}
+
 static zend_object *buildTextRegion(const ortv::TextRegion &region) {
     zend_object *object = regionCreateObject(text_region_ce);
     regionObjectFromZendObject(object)->region = new ortv::TextRegion(region);
@@ -315,6 +341,24 @@ static bool decodeIntoImage(zval *result, const uint8_t *data, size_t length,
     } catch (...) {
         error = "image allocation failed";
         return false;
+    }
+    return true;
+}
+
+static bool decodeFramesInto(zval *result, const uint8_t *data, size_t length,
+                             std::string &error) {
+    ortv::DecodeLimits limits;
+    std::vector<ortv::ImageBuffer> buffers;
+    if (!ortv::decodeFrames(data, length, limits, buffers, error)) {
+        return false;
+    }
+    array_init(result);
+    for (auto &buffer : buffers) {
+        zval img;
+        object_init_ex(&img, image_ce);
+        auto *self = imageObjectFromZendObject(Z_OBJ_P(&img));
+        self->buffer = new ortv::ImageBuffer(std::move(buffer));
+        add_next_index_zval(result, &img);
     }
     return true;
 }
@@ -960,6 +1004,61 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromStream) {
     object_init_ex(&result, image_ce);
     std::string error;
     if (!decodeIntoImage(&result, staging.data(), staging.size(), error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    RETURN_ZVAL(&result, 1, 0);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Image, fromBytesFrames) {
+    zend_string *data = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_STR(data)
+    ZEND_PARSE_PARAMETERS_END();
+
+    zval result;
+    std::string error;
+    if (!decodeFramesInto(&result, reinterpret_cast<const uint8_t *>(ZSTR_VAL(data)),
+                          ZSTR_LEN(data), error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    RETURN_ZVAL(&result, 1, 0);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Image, fromStreamFrames) {
+    zval *stream_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ZVAL(stream_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    php_stream *stream;
+    php_stream_from_zval(stream, stream_z);
+
+    ortv::DecodeLimits limits;
+    std::vector<uint8_t> staging;
+    uint8_t chunk[65536];
+    while (!php_stream_eof(stream)) {
+        ssize_t n = php_stream_read(stream, reinterpret_cast<char *>(chunk),
+                                    sizeof(chunk));
+        if (n < 0) {
+            throwDecodeError("failed to read image stream");
+            RETURN_THROWS();
+        }
+        if (n == 0) {
+            break;
+        }
+        if (staging.size() + static_cast<size_t>(n) > limits.maxCompressedBytes) {
+            throwDecodeError("compressed image exceeds " +
+                             std::to_string(limits.maxCompressedBytes) + " bytes");
+            RETURN_THROWS();
+        }
+        staging.insert(staging.end(), chunk, chunk + n);
+    }
+
+    zval result;
+    std::string error;
+    if (!decodeFramesInto(&result, staging.data(), staging.size(), error)) {
         throwDecodeError(error);
         RETURN_THROWS();
     }
@@ -3583,11 +3682,134 @@ PHP_METHOD(OnnxRuntime_Vision_DetectionResult, detections) {
     appendDetections(return_value, *resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->result);
 }
 
+static bool parseTrackedBox(zval *zv, ortv::TrackedBox &out, std::string &error) {
+    if (Z_TYPE_P(zv) == IS_OBJECT) {
+        auto *obj = detectionObjectFromZendObject(Z_OBJ_P(zv));
+        if (obj->det == nullptr) {
+            error = "detection object is empty";
+            return false;
+        }
+        out.x1 = obj->det->x1;
+        out.y1 = obj->det->y1;
+        out.x2 = obj->det->x2;
+        out.y2 = obj->det->y2;
+        out.score = obj->det->score;
+        out.classId = obj->det->classId;
+        out.className = obj->det->className;
+        return true;
+    }
+    if (Z_TYPE_P(zv) != IS_ARRAY) {
+        error = "detection must be a Detection object or an array";
+        return false;
+    }
+    HashTable *ht = Z_ARRVAL_P(zv);
+    auto find = [&](const char *k) -> zval * {
+        return zend_hash_str_find(ht, k, std::strlen(k));
+    };
+    zval *x1 = find("x1"), *y1 = find("y1"), *x2 = find("x2"), *y2 = find("y2");
+    zval *x0 = find("x0"), *y0 = find("y0");
+    if (x1 == nullptr || y1 == nullptr || x2 == nullptr || y2 == nullptr) {
+        if (x0 != nullptr && y0 != nullptr && x1 != nullptr && y1 != nullptr) {
+            x1 = x0;
+            y1 = y0;
+        } else {
+            error = "detection array needs x1/y1/x2/y2 (or x0/y0/x1/y1)";
+            return false;
+        }
+    }
+    out.x1 = static_cast<float>(zval_get_double(x1));
+    out.y1 = static_cast<float>(zval_get_double(y1));
+    out.x2 = static_cast<float>(zval_get_double(x2));
+    out.y2 = static_cast<float>(zval_get_double(y2));
+    if (zval *sv = find("score")) out.score = static_cast<float>(zval_get_double(sv));
+    if (zval *cv = find("classId")) out.classId = static_cast<int32_t>(zval_get_long(cv));
+    if (zval *nv = find("className")) {
+        out.className = Z_TYPE_P(nv) == IS_STRING ? Z_STRVAL_P(nv) : "";
+    }
+    return true;
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Tracker, __construct) {
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(0, 1)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    auto *self = trackerObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    ortv::TrackerOptions opts;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        HashTable *ht = Z_ARRVAL_P(options_z);
+        if (zval *v = zend_hash_str_find(ht, "iouThreshold",
+                                         sizeof("iouThreshold") - 1)) {
+            opts.iouThreshold = static_cast<float>(zval_get_double(v));
+        }
+        if (zval *v = zend_hash_str_find(ht, "maxAge", sizeof("maxAge") - 1)) {
+            opts.maxAge = static_cast<int32_t>(zval_get_long(v));
+        }
+    }
+    self->tracker = new ortv::Tracker(opts);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Tracker, update) {
+    zval *dets_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_ARRAY(dets_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    auto *self = trackerObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->tracker == nullptr) {
+        throwDecodeError("tracker not initialized");
+        RETURN_THROWS();
+    }
+
+    std::vector<ortv::TrackedBox> boxes;
+    std::string error;
+    HashTable *ht = Z_ARRVAL_P(dets_z);
+    zval *boxZv;
+    ZEND_HASH_FOREACH_VAL(ht, boxZv) {
+        ortv::TrackedBox box;
+        if (!parseTrackedBox(boxZv, box, error)) {
+            throwDecodeError(error);
+            RETURN_THROWS();
+        }
+        boxes.push_back(box);
+    }
+    ZEND_HASH_FOREACH_END();
+
+    std::vector<ortv::TrackResult> results = self->tracker->update(boxes);
+    array_init(return_value);
+    for (const ortv::TrackResult &r : results) {
+        zval row;
+        array_init(&row);
+        add_assoc_long(&row, "trackId", r.trackId);
+        add_assoc_double(&row, "x1", r.box.x1);
+        add_assoc_double(&row, "y1", r.box.y1);
+        add_assoc_double(&row, "x2", r.box.x2);
+        add_assoc_double(&row, "y2", r.box.y2);
+        add_assoc_double(&row, "score", r.box.score);
+        add_assoc_long(&row, "classId", r.box.classId);
+        add_assoc_stringl(&row, "className", r.box.className.c_str(),
+                          r.box.className.size());
+        add_assoc_long(&row, "age", r.age);
+        add_assoc_long(&row, "hits", r.hits);
+        add_next_index_zval(return_value, &row);
+    }
+}
+
 ZEND_BEGIN_ARG_INFO(arginfo_image_from_bytes, 0)
 ZEND_ARG_INFO(0, data)
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO(arginfo_image_from_stream, 0)
+ZEND_ARG_INFO(0, stream)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO(arginfo_image_from_bytes_frames, 0)
+ZEND_ARG_INFO(0, data)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO(arginfo_image_from_stream_frames, 0)
 ZEND_ARG_INFO(0, stream)
 ZEND_END_ARG_INFO()
 
@@ -3607,6 +3829,10 @@ const zend_function_entry image_methods[] = {
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Image, fromStream, arginfo_image_from_stream,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Image, fromBytesFrames, arginfo_image_from_bytes_frames,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Image, fromStreamFrames, arginfo_image_from_stream_frames,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Image, fromGd, arginfo_image_from_gd,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Image, fromImagick, arginfo_image_from_imagick,
@@ -3625,6 +3851,22 @@ const zend_function_entry image_methods[] = {
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Image, webpAvailable, arginfo_image_no_args,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_FE_END
+};
+
+ZEND_BEGIN_ARG_INFO(arginfo_tracker_construct, 0)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO(arginfo_tracker_update, 0)
+ZEND_ARG_INFO(0, detections)
+ZEND_END_ARG_INFO()
+
+const zend_function_entry tracker_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_Tracker, __construct, arginfo_tracker_construct,
+           ZEND_ACC_PUBLIC)
+    PHP_ME(OnnxRuntime_Vision_Tracker, update, arginfo_tracker_update,
+           ZEND_ACC_PUBLIC)
     PHP_FE_END
 };
 
@@ -3947,6 +4189,10 @@ PHP_MINIT_FUNCTION(ort_vision) {
     ocr_ce = zend_register_internal_class_with_flags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Tracker", tracker_methods);
+    tracker_ce = zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Classifier", classifier_methods);
     zend_register_internal_class_with_flags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
@@ -4005,6 +4251,12 @@ PHP_MINIT_FUNCTION(ort_vision) {
     line_handlers.free_obj = lineFreeObject;
     line_handlers.clone_obj = lineCloneObject;
     text_line_ce->create_object = lineCreateObject;
+
+    std::memcpy(&tracker_handlers, zend_get_std_object_handlers(),
+                sizeof(tracker_handlers));
+    tracker_handlers.offset = offsetof(ortv::zend::TrackerObject, std);
+    tracker_handlers.free_obj = trackerFreeObject;
+    tracker_ce->create_object = trackerCreateObject;
 
     return SUCCESS;
 }

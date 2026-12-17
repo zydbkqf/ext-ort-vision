@@ -12,6 +12,7 @@
 #include <string>
 
 #include <webp/decode.h>
+#include <webp/demux.h>
 
 #include "exif_orientation.h"
 #include "vision_error.h"
@@ -105,6 +106,67 @@ bool webpDecoderAvailable() {
     return true;
 }
 
+void decodeWebpFrames(const uint8_t *bytes, size_t length,
+                      const DecodeLimits &limits,
+                      std::vector<ImageBuffer> &frames) {
+    WebPData data;
+    data.bytes = bytes;
+    data.size = length;
+
+    WebPAnimDecoderOptions opts;
+    if (!WebPAnimDecoderOptionsInit(&opts)) {
+        throw DecodeError("WebP: animation options init failed");
+    }
+    WebPAnimDecoder *dec = WebPAnimDecoderNew(&data, &opts);
+    if (dec == nullptr) {
+        throw DecodeError("WebP: could not open animation");
+    }
+
+    struct AnimGuard {
+        WebPAnimDecoder *dec;
+        ~AnimGuard() { WebPAnimDecoderDelete(dec); }
+    } guard{dec};
+
+    WebPAnimInfo info;
+    if (!WebPAnimDecoderGetInfo(dec, &info)) {
+        throw DecodeError("WebP: animation header rejected");
+    }
+    if (info.canvas_width == 0 || info.canvas_height == 0) {
+        throw DecodeError("WebP: invalid canvas size");
+    }
+
+    while (WebPAnimDecoderHasMoreFrames(dec)) {
+        uint8_t *buf = nullptr;
+        int timestamp = 0;
+        if (!WebPAnimDecoderGetNext(dec, &buf, &timestamp) || buf == nullptr) {
+            throw DecodeError("WebP: frame decode failed");
+        }
+
+        ImageBuffer frame;
+        frame.allocate(static_cast<int32_t>(info.canvas_width),
+                       static_cast<int32_t>(info.canvas_height), limits,
+                       "WebP");
+        for (uint32_t y = 0; y < info.canvas_height; ++y) {
+            uint8_t *dst = frame.pixelAt(0, static_cast<int32_t>(y));
+            const uint8_t *src =
+                buf + static_cast<size_t>(y) * info.canvas_width * 4;
+            for (uint32_t x = 0; x < info.canvas_width; ++x) {
+                dst[0] = src[0];
+                dst[1] = src[1];
+                dst[2] = src[2];
+                compositeBlack(dst[0], dst[1], dst[2], src[3]);
+                dst += 3;
+                src += 4;
+            }
+        }
+        frames.push_back(std::move(frame));
+    }
+
+    if (frames.empty()) {
+        throw DecodeError("WebP: no usable frame");
+    }
+}
+
 }  // namespace ortv
 
 #else
@@ -114,6 +176,11 @@ bool webpDecoderAvailable() {
 namespace ortv {
 
 void decodeWebp(const uint8_t *, size_t, const DecodeLimits &, ImageBuffer &) {
+    throw DecodeError("WebP decoder unavailable: built without WebP support");
+}
+
+void decodeWebpFrames(const uint8_t *, size_t, const DecodeLimits &,
+                      std::vector<ImageBuffer> &) {
     throw DecodeError("WebP decoder unavailable: built without WebP support");
 }
 

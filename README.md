@@ -28,7 +28,7 @@ instead of failing at load time.
   | libjpeg-turbo (or a compatible IJG libjpeg) | `libjpeg` | libjpeg-turbo 2.x / IJG 8 | JPEG decode |
   | libpng | `libpng` | 1.6 | PNG decode |
   | zlib | system / libpng dependency | 1.2 | PNG inflate |
-  | libwebp *(optional)* | `libwebp` | 1.0 | WebP decode; omitted builds compile the codec out |
+  | libwebp *(optional)* | `libwebp` | 1.0 | WebP decode; `libwebpdemux` for animated WebP; omitted builds compile the codec out |
   | giflib *(optional)* | none (common-prefix probe) | 5.x / 6.x | GIF decode; omitted builds compile the codec out |
   | libavif *(optional)* | `libavif` | 1.0 | AVIF decode (with an AV1 decoder such as dav1d); omitted builds compile the codec out |
 
@@ -51,6 +51,11 @@ internals: it asks the `Imagick` object for its encoded blob through the public
 method surface and decodes those bytes with the built-in decoders, so the source
 image must be in a supported format (JPEG, PNG, WebP, GIF, AVIF). GMagick is not
 supported (the PECL extension is unmaintained).
+
+`Image::fromBytesFrames` / `Image::fromStreamFrames` return one `Image` per
+frame: animated WebP and GIF emit their full composited frame sequence, while
+static containers fall back to a single frame. GIF restore-to-previous disposal
+is treated as restore-to-background; AVIF animation remains first-frame only.
 
 Compiled-out backends expose a probe before decoding: `Image::webpAvailable()`,
 `Image::gifAvailable()`, `Image::avifAvailable()`, `Image::gdAvailable()` and

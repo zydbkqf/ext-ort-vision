@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "image_buffer.h"
 
@@ -26,6 +27,14 @@ bool sniffFormat(const uint8_t *bytes, size_t length, ImageFormat &out);
 bool decodeImage(const uint8_t *bytes, size_t length,
                  const DecodeLimits &limits, ImageBuffer &out,
                  std::string &error);
+
+/* Decode staged compressed bytes into one ImageBuffer per frame.  Animated
+ * WebP/GIF emit their full frame sequence; static containers fall back to a
+ * single frame.  Throws DecodeError on unsupported format, decode failure or
+ * limit violation. */
+bool decodeFrames(const uint8_t *bytes, size_t length,
+                  const DecodeLimits &limits,
+                  std::vector<ImageBuffer> &frames, std::string &error);
 
 }  // namespace ortv
 

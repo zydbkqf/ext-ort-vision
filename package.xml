@@ -60,6 +60,7 @@
    <file name="src/movenet.h" role="src"/>
    <file name="src/segmentation.cpp" role="src"/>
    <file name="src/segmentation.h" role="src"/>
+   <file name="src/tracker.h" role="src"/>
    <file name="src/embedding.cpp" role="src"/>
    <file name="src/embedding.h" role="src"/>
    <file name="src/face_align.cpp" role="src"/>
@@ -143,6 +144,9 @@
   <file name="tests/062-pose-movenet-real.phpt" role="test"/>
   <file name="tests/063-document-mask-real.phpt" role="test"/>
   <file name="tests/064-classifier-mobilenetv2-real.phpt" role="test"/>
+  <file name="tests/065-tracker-association.phpt" role="test"/>
+  <file name="tests/066-gif-animated-frames.phpt" role="test"/>
+  <file name="tests/067-webp-animated-frames.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -168,6 +172,8 @@
    <file name="tests/fixtures/palette.png" role="test"/>
    <file name="tests/fixtures/palette.gif" role="test"/>
    <file name="tests/fixtures/palette.webp" role="test"/>
+   <file name="tests/fixtures/anim.gif" role="test"/>
+   <file name="tests/fixtures/anim.webp" role="test"/>
    <file name="tests/fixtures/palette.avif" role="test"/>
    <file name="tests/fixtures/embed_mean.onnx" role="test"/>
    <file name="tests/fixtures/face_detect_contract.onnx" role="test"/>

@@ -7,6 +7,7 @@
 #include "image_buffer.h"
 #include "detection.h"
 #include "db_detection.h"
+#include "tracker.h"
 
 #define PHP_ORT_VISION_EXTNAME "ort_vision"
 #define PHP_ORT_VISION_VERSION "0.1.1"
@@ -39,6 +40,11 @@ struct TextRegionObject {
 
 struct TextLineObject {
     ortv::OcrLine *line;
+    zend_object std;
+};
+
+struct TrackerObject {
+    ortv::Tracker *tracker;
     zend_object std;
 };
 

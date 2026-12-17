@@ -317,6 +317,28 @@ def write_avifs() -> None:
         tmp.unlink()
 
 
+def write_animated() -> None:
+    # Two-frame solid-color animation: frame 0 red, frame 1 green.  magick
+    # builds the GIF; img2webp builds the animated WebP.  Both are
+    # maintainer-only tools; the committed binaries are what the PHPT reads.
+    f1 = BASE / "anim-f1.png.tmp"
+    f2 = BASE / "anim-f2.png.tmp"
+    f1.write_bytes(_png(4, 4, 2, 8, [bytes([200, 30, 30]) * 4] * 4))
+    f2.write_bytes(_png(4, 4, 2, 8, [bytes([30, 200, 30]) * 4] * 4))
+    subprocess.run(
+        ["magick", "-delay", "100", "-loop", "0", str(f1), str(f2),
+         str(BASE / "anim.gif")],
+        check=True,
+    )
+    subprocess.run(
+        ["img2webp", "-lossless", "-d", "100", str(f1), str(f2),
+         "-o", str(BASE / "anim.webp")],
+        check=True,
+    )
+    f1.unlink()
+    f2.unlink()
+
+
 def main() -> None:
     write_jpegs()
     write_exif_jpeg()
@@ -326,6 +348,7 @@ def main() -> None:
     write_webps()
     write_gifs()
     write_avifs()
+    write_animated()
 
 
 if __name__ == "__main__":

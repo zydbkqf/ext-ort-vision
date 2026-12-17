@@ -29,6 +29,7 @@
 | `oversized-pixels.png` | 10000×7000 调色板 PNG，70MP 超 64MP 像素预算（维度仍 <16384） |
 | `unsupported.bin` | GIF 魔数字节，不支持的容器格式 |
 | `embed_mean.onnx` | 无权重 ReduceMean 合同图（1×3×112×112 → 1×3×1×1），供 `embed`/`recognize` 编排走真实 core ABI 会话；由 `gen_embed_mean.py` 生成 |
+| `face_detect_contract.onnx` | 无权重双输出合同图（1×3×128×128 → reg `[1,896,16]` / cls `[1,896,1]`，常量点燃 anchor 0），供 `detectFaces` 会话 runner 走真实 core ABI 会话；由 `gen_face_detect_contract.py` 生成 |
 
 二进制由 `generate.py` 重新生成（JPEG 与隔行 PNG 编码依赖 ImageMagick `magick`，其余 PNG/字节 fixture 用 Python `zlib`/`struct`）：
 
@@ -41,6 +42,10 @@ resize 参考字节由 `gen_resize_refs.py` 用 OpenCV `INTER_LINEAR` 生成，�
 `embed_mean.onnx` 由 `gen_embed_mean.py` 生成（需要 `onnx` Python 包）：
 
     python3 tests/fixtures/gen_embed_mean.py
+
+`face_detect_contract.onnx` 由 `gen_face_detect_contract.py` 生成：
+
+    python3 tests/fixtures/gen_face_detect_contract.py
 
 EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8 会交换宽高。
 

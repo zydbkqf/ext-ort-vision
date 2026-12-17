@@ -127,6 +127,7 @@
   <file name="tests/046-embed-batch.phpt" role="test"/>
   <file name="tests/047-face-threshold.phpt" role="test"/>
   <file name="tests/048-face-detect-recognize-chain.phpt" role="test"/>
+  <file name="tests/049-face-detect-session.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -138,6 +139,7 @@
    <file name="tests/fixtures/exif-orientation.png" role="test"/>
    <file name="tests/fixtures/generate.py" role="test"/>
    <file name="tests/fixtures/gen_embed_mean.py" role="test"/>
+   <file name="tests/fixtures/gen_face_detect_contract.py" role="test"/>
    <file name="tests/fixtures/gen_resize_refs.py" role="test"/>
    <file name="tests/fixtures/gray.jpg" role="test"/>
    <file name="tests/fixtures/gray.png" role="test"/>
@@ -151,6 +153,7 @@
    <file name="tests/fixtures/palette.webp" role="test"/>
    <file name="tests/fixtures/palette.avif" role="test"/>
    <file name="tests/fixtures/embed_mean.onnx" role="test"/>
+   <file name="tests/fixtures/face_detect_contract.onnx" role="test"/>
    <file name="tests/fixtures/rgb.jpg" role="test"/>
    <file name="tests/fixtures/rgba.png" role="test"/>
    <file name="tests/fixtures/rgba.gif" role="test"/>

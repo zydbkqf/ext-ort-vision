@@ -225,6 +225,11 @@ as `Detector::detect`:
   run the session, decode regions into `TextRegion[]` (`x1/y1/x2/y2`, `score`,
   `quad` of four `{x,y}` points). Options: `modelW/modelH` (must match the
   export; defaults 640), `pad`, plus the DB options above.
+- `Face::detectFaces(session, image, options)` — letterbox to 128×128, run the
+  BlazeFace session, pair the `[1,896,16]` regressor with the `[1,896,1]`
+  classifier (matched by last axis, falling back to output order), and return the
+  same rows as the raw `Face::detect` decoder. Options: `modelW/modelH` (128),
+  `pad`, `scoreThreshold`, `iouThreshold`, `maxDetections`.
 - `Ocr::recognize(session, image, charset, regions, options)` — warp each
   region's quad into a horizontal strip, run the recognizer, and return
   `TextLine[]` (`text`, `score`, `rotation`, `box` where `box` is a

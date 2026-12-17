@@ -2110,6 +2110,33 @@ PHP_METHOD(OnnxRuntime_Vision_Document, detectMask) {
     }
 }
 
+void appendFaceDetectionRows(zval *returnValue,
+                             const std::vector<ortv::FaceDetection> &faces) {
+    array_init(returnValue);
+    for (const ortv::FaceDetection &f : faces) {
+        zval row;
+        array_init(&row);
+        add_assoc_double(&row, "x1", f.x1);
+        add_assoc_double(&row, "y1", f.y1);
+        add_assoc_double(&row, "x2", f.x2);
+        add_assoc_double(&row, "y2", f.y2);
+        add_assoc_double(&row, "score", f.score);
+        zval kps;
+        array_init(&kps);
+        for (const ortv::FaceKeypoint &k : f.keypoints) {
+            zval pt;
+            array_init(&pt);
+            add_assoc_double(&pt, "x", k.point.x);
+            add_assoc_double(&pt, "y", k.point.y);
+            add_assoc_double(&pt, "score", k.score);
+            add_assoc_stringl(&pt, "name", k.name.c_str(), k.name.size());
+            add_next_index_zval(&kps, &pt);
+        }
+        add_assoc_zval(&row, "keypoints", &kps);
+        add_next_index_zval(returnValue, &row);
+    }
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Face, detect) {
     zend_string *regBytes = nullptr;
     zval *regShape_z = nullptr;
@@ -2155,29 +2182,107 @@ PHP_METHOD(OnnxRuntime_Vision_Face, detect) {
         std::vector<ortv::FaceDetection> faces =
             ortv::detectBlazeFace(reg.data(), regShape, cls.data(), clsShape,
                                   geo, bopts);
-        array_init(return_value);
-        for (const ortv::FaceDetection &f : faces) {
-            zval row;
-            array_init(&row);
-            add_assoc_double(&row, "x1", f.x1);
-            add_assoc_double(&row, "y1", f.y1);
-            add_assoc_double(&row, "x2", f.x2);
-            add_assoc_double(&row, "y2", f.y2);
-            add_assoc_double(&row, "score", f.score);
-            zval kps;
-            array_init(&kps);
-            for (const ortv::FaceKeypoint &k : f.keypoints) {
-                zval pt;
-                array_init(&pt);
-                add_assoc_double(&pt, "x", k.point.x);
-                add_assoc_double(&pt, "y", k.point.y);
-                add_assoc_double(&pt, "score", k.score);
-                add_assoc_stringl(&pt, "name", k.name.c_str(), k.name.size());
-                add_next_index_zval(&kps, &pt);
-            }
-            add_assoc_zval(&row, "keypoints", &kps);
-            add_next_index_zval(return_value, &row);
+        appendFaceDetectionRows(return_value, faces);
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Face, detectFaces) {
+    zval *session_z = nullptr;
+    zval *image_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_ZVAL(session_z)
+        Z_PARAM_OBJECT_OF_CLASS(image_z, image_ce)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    auto *self = imageObjectFromZendObject(Z_OBJ_P(image_z));
+    if (self->buffer == nullptr) {
+        throwDecodeError("image is not decoded");
+        RETURN_THROWS();
+    }
+
+    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 128));
+    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 128));
+    if (modelW <= 0 || modelH <= 0) {
+        throwDecodeError("modelW and modelH must be positive");
+        RETURN_THROWS();
+    }
+    const int32_t pad = static_cast<int32_t>(optLong(options_z, "pad", 114));
+    if (pad < 0 || pad > 255) {
+        throwDecodeError("pad must be in 0..255");
+        RETURN_THROWS();
+    }
+
+    ortv::BlazeFaceOptions bopts;
+    bopts.scoreThreshold =
+        static_cast<float>(optDouble(options_z, "scoreThreshold", bopts.scoreThreshold));
+    bopts.iouThreshold =
+        static_cast<float>(optDouble(options_z, "iouThreshold", bopts.iouThreshold));
+    bopts.maxDetections =
+        static_cast<int32_t>(optLong(options_z, "maxDetections", bopts.maxDetections));
+
+    try {
+        ortv::ModelInput input =
+            ortv::letterboxRgb(*self->buffer, modelW, modelH, pad);
+
+        BridgeOptions boptsAbi;
+        boptsAbi.dtype = PHP_ORT_TENSOR_FLOAT;
+        boptsAbi.layout = PHP_ORT_LAYOUT_NONE;
+        boptsAbi.channels = 3;
+        php_ort_tensor_options_v1 abi;
+        fillAbiOptions(boptsAbi, abi);
+
+        std::vector<int64_t> shape = {1, 3, input.height, input.width};
+        ortv::CoreChainResult chain = ortv::runOnBuffer(
+            session_z, input.data.data(), input.data.size() * sizeof(float),
+            shape.data(), shape.size(), &abi);
+        if (!chain.runOk || chain.outputs.empty() || !chain.bytesOk) {
+            throwDecodeError(chain.error.empty() ? "inference failed" : chain.error);
+            RETURN_THROWS();
         }
+
+        const ortv::CoreOutput *regOut = nullptr;
+        const ortv::CoreOutput *clsOut = nullptr;
+        for (const ortv::CoreOutput &out : chain.outputs) {
+            if (!out.valid || out.dtype != PHP_ORT_TENSOR_FLOAT ||
+                out.shape.size() != 3 || out.shape[0] != 1) {
+                continue;
+            }
+            if (out.shape[2] == 16) regOut = &out;
+            else if (out.shape[2] == 1) clsOut = &out;
+        }
+        if (regOut == nullptr || clsOut == nullptr) {
+            if (chain.outputs.size() >= 2 && chain.outputs[0].valid &&
+                chain.outputs[1].valid) {
+                regOut = &chain.outputs[0];
+                clsOut = &chain.outputs[1];
+            } else {
+                throwDecodeError("blazeface: expected regressor [1,896,16] and "
+                                 "classifier [1,896,1] outputs");
+                RETURN_THROWS();
+            }
+        }
+
+        std::string headErr;
+        size_t regFloats = 0, clsFloats = 0;
+        if (!floatBufferOk(regOut->shape, regOut->bytes.size(), regFloats, headErr) ||
+            !floatBufferOk(clsOut->shape, clsOut->bytes.size(), clsFloats, headErr)) {
+            throwDecodeError(headErr);
+            RETURN_THROWS();
+        }
+
+        std::vector<float> reg(regFloats), cls(clsFloats);
+        std::memcpy(reg.data(), regOut->bytes.data(), regFloats * sizeof(float));
+        std::memcpy(cls.data(), clsOut->bytes.data(), clsFloats * sizeof(float));
+
+        std::vector<ortv::FaceDetection> faces = ortv::detectBlazeFace(
+            reg.data(), regOut->shape, cls.data(), clsOut->shape, input.geo, bopts);
+        appendFaceDetectionRows(return_value, faces);
     } catch (...) {
         convertCppException();
         RETURN_THROWS();
@@ -3114,6 +3219,12 @@ ZEND_ARG_INFO(0, classifierShape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO(arginfo_face_detect_faces, 0)
+ZEND_ARG_INFO(0, session)
+ZEND_ARG_INFO(0, image)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_INFO(arginfo_pose_detect, 0)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
@@ -3145,6 +3256,8 @@ ZEND_END_ARG_INFO()
 
 const zend_function_entry face_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Face, detect, arginfo_face_detect,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Face, detectFaces, arginfo_face_detect_faces,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Face, recognize, arginfo_face_recognize,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)

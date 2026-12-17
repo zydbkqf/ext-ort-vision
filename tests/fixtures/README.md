@@ -47,6 +47,11 @@ resize 参考字节由 `gen_resize_refs.py` 用 OpenCV `INTER_LINEAR` 生成，�
 
     python3 tests/fixtures/gen_face_detect_contract.py
 
+`face_detect.onnx` 由 `gen_face_detect_surgery.py` 手术第三方 Barracuda ONNX 生成（需要
+`onnx` Python 包；源权重本地放置，不入库）：
+
+    python3 tests/fixtures/gen_face_detect_surgery.py /path/to/face_detection_front_128x128_barracuda.onnx
+
 EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8 会交换宽高。
 
 ## 本地自然照片样本（不打包）
@@ -80,8 +85,14 @@ EXIF 1–8 的像素方向已对照 `magick -auto-orient` 逐一校验；5/6/7/8
   `amy2` `ff21d25b38fd6534cb61c213652b88024446daa5bc201c106b815e19a0b7d426`、
   `bern1` `2661169d2a097cd3e6a0d0b3e2e9537d25b5bbf026588ba0cb19e0fbc8ac924a`。
   `047` 断言同人余弦 ≥ 0.363、异人余弦 < 0.363；当前为盒框回退关键点 + 灰度输入。
-  检测器行（box + 6 关键点）直喂 `recognize` 的契约链由合成头 `048` 覆盖；真实 BlazeFace
-  会话 runner 与在样本上走检测器 5 点对齐的 e2e 仍待补权重。
+- `face_detect.onnx`：真实 BlazeFace 前端检测器（128×128，1×3×128×128 → reg
+  `[1,896,16]` / cls `[1,896,1]`），来源 npm `jp.keijiro.mediapipe.blazeface@1.2.0`
+  的 Barracuda 转换 ONNX（PINTO0309 MediaPipe BlazeFace front），第三方权重不打包、缺失即
+  SKIP。本地 SHA-256 `a5e82584229df878a26cbe33b0413bbebcf4f14c0addf8bf749446445b94360d`；
+  原始 Barracuda ONNX SHA-256 `d388b1cf8a5f6f1af2b3f4c14f6d0f138bab970cd618cccd12dddb7484e82e51`。
+  由 `gen_face_detect_surgery.py` 把 NHWC 四路输出手术成 NCHW 双输出拼接头。
+  `050` 断言检测框/6 关键点落在图内且槽位顺序正确；`051` 走检测器 5 点对齐直喂
+  `recognize`，断言同人余弦 ≥ 0.363、异人余弦 < 0.363（同人 0.614、异人 0.287 / 0.236）。
 - 也可用环境变量 `ORT_VISION_FACE_MODEL` / `ORT_VISION_EMBED_MODEL` 指向任意路径，运行
   dev 专用脚本 `dev/accept-embed.php`。验收断言会话可加载、向量有限且归一化、同图重复跑确定性
   一致；人脸分支另核对同图余弦高于 SFace 阈值。

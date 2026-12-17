@@ -73,6 +73,10 @@
 /tests/fixtures/face_rec.onnx
 /tests/fixtures/embed_model.onnx
 
+# Real BlazeFace detector fixture (third-party Barracuda-converted weights, not
+# packaged); the detection PHPT SKIPs when it is absent.
+/tests/fixtures/face_detect.onnx
+
 # Paired face samples for the same/different-person threshold check (third-party
 # stills, license not cleared); the threshold PHPT SKIPs when they are absent.
 /tests/fixtures/face_amy1.png

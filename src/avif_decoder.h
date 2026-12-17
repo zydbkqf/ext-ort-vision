@@ -15,6 +15,9 @@ namespace ortv {
 void decodeAvif(const uint8_t *bytes, size_t length,
                 const DecodeLimits &limits, ImageBuffer &out);
 
+/* Reports whether the AVIF backend was compiled in. */
+bool avifDecoderAvailable();
+
 }  // namespace ortv
 
 #endif  // PHP_ORT_VISION_AVIF_DECODER_H

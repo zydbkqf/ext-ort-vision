@@ -22,6 +22,9 @@ extern "C" {
 }
 
 #include "decoder.h"
+#include "webp_decoder.h"
+#include "gif_decoder.h"
+#include "avif_decoder.h"
 #include "gd_adapter.h"
 #include "imagick_adapter.h"
 #include "core_bridge.h"
@@ -818,6 +821,18 @@ PHP_METHOD(OnnxRuntime_Vision_Image, gdAvailable) {
 
 PHP_METHOD(OnnxRuntime_Vision_Image, imagickAvailable) {
     RETURN_BOOL(ortv::imagickAdapterAvailable());
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Image, gifAvailable) {
+    RETURN_BOOL(ortv::gifDecoderAvailable());
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Image, avifAvailable) {
+    RETURN_BOOL(ortv::avifDecoderAvailable());
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Image, webpAvailable) {
+    RETURN_BOOL(ortv::webpDecoderAvailable());
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detector, detect) {
@@ -1749,6 +1764,12 @@ const zend_function_entry image_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Image, gdAvailable, arginfo_image_no_args,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Image, imagickAvailable, arginfo_image_no_args,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Image, gifAvailable, arginfo_image_no_args,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Image, avifAvailable, arginfo_image_no_args,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Image, webpAvailable, arginfo_image_no_args,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

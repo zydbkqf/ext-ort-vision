@@ -111,6 +111,10 @@ void decodeGif(const uint8_t *bytes, size_t length,
     }
 }
 
+bool gifDecoderAvailable() {
+    return true;
+}
+
 }  // namespace ortv
 
 #else
@@ -121,6 +125,10 @@ namespace ortv {
 
 void decodeGif(const uint8_t *, size_t, const DecodeLimits &, ImageBuffer &) {
     throw DecodeError("GIF decoder unavailable: built without GIF support");
+}
+
+bool gifDecoderAvailable() {
+    return false;
 }
 
 }  // namespace ortv

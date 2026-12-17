@@ -101,6 +101,10 @@ void decodeWebp(const uint8_t *bytes, size_t length,
     applyOrientation(out, webpOrientation(bytes, length));
 }
 
+bool webpDecoderAvailable() {
+    return true;
+}
+
 }  // namespace ortv
 
 #else
@@ -111,6 +115,10 @@ namespace ortv {
 
 void decodeWebp(const uint8_t *, size_t, const DecodeLimits &, ImageBuffer &) {
     throw DecodeError("WebP decoder unavailable: built without WebP support");
+}
+
+bool webpDecoderAvailable() {
+    return false;
 }
 
 }  // namespace ortv

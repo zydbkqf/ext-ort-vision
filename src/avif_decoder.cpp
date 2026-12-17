@@ -119,6 +119,10 @@ void decodeAvif(const uint8_t *bytes, size_t length,
     applyOrientation(out, avifOrientation(image->exif));
 }
 
+bool avifDecoderAvailable() {
+    return true;
+}
+
 }  // namespace ortv
 
 #else
@@ -129,6 +133,10 @@ namespace ortv {
 
 void decodeAvif(const uint8_t *, size_t, const DecodeLimits &, ImageBuffer &) {
     throw DecodeError("AVIF decoder unavailable: built without AVIF support");
+}
+
+bool avifDecoderAvailable() {
+    return false;
 }
 
 }  // namespace ortv

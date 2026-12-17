@@ -1,7 +1,11 @@
 --TEST--
 AVIF alpha is flattened onto black with the shared compositing rule
 --SKIPIF--
-<?php if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded'); ?>
+<?php
+if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded');
+use OnnxRuntime\Vision\Image;
+if (!Image::avifAvailable()) die('skip AVIF decoder not built');
+?>
 --FILE--
 <?php
 use OnnxRuntime\Vision\Image;

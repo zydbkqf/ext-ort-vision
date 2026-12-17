@@ -15,6 +15,9 @@ namespace ortv {
 void decodeGif(const uint8_t *bytes, size_t length,
                const DecodeLimits &limits, ImageBuffer &out);
 
+/* Reports whether the GIF backend was compiled in. */
+bool gifDecoderAvailable();
+
 }  // namespace ortv
 
 #endif  // PHP_ORT_VISION_GIF_DECODER_H

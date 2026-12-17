@@ -1,7 +1,11 @@
 --TEST--
 WebP decode: lossless palette WebP expands to RGB
 --SKIPIF--
-<?php if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded'); ?>
+<?php
+if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded');
+use OnnxRuntime\Vision\Image;
+if (!Image::webpAvailable()) die('skip WebP decoder not built');
+?>
 --FILE--
 <?php
 use OnnxRuntime\Vision\Image;

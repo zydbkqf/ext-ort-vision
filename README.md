@@ -52,6 +52,10 @@ method surface and decodes those bytes with the built-in decoders, so the source
 image must be in a supported format (JPEG, PNG, WebP, GIF, AVIF). GMagick is not
 supported (the PECL extension is unmaintained).
 
+Compiled-out backends expose a probe before decoding: `Image::webpAvailable()`,
+`Image::gifAvailable()`, `Image::avifAvailable()`, `Image::gdAvailable()` and
+`Image::imagickAvailable()`.
+
 ## Build
 
 ```sh

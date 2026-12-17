@@ -15,6 +15,9 @@ namespace ortv {
 void decodeWebp(const uint8_t *bytes, size_t length,
                 const DecodeLimits &limits, ImageBuffer &out);
 
+/* Reports whether the WebP backend was compiled in. */
+bool webpDecoderAvailable();
+
 }  // namespace ortv
 
 #endif  // PHP_ORT_VISION_WEBP_DECODER_H

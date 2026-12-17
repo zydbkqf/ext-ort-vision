@@ -46,14 +46,17 @@ if [[ ! -f "$VISION_MOD" ]]; then
     exit 2
 fi
 
-# Optional image-adapter extensions: load a shared gd/imagick module when it is
-# not already built into the `-n` PHP and resolves by name.  The adapter PHPTs
-# guard themselves with an availability probe, so a missing adapter just skips.
+# Optional image-adapter extensions: a built-in adapter is already present under
+# `-n`; a shared one is added only when its `.so` exists in the extension dir.
+# A missing or undloadable module must not be passed to the wrapper.  The
+# adapter PHPTs guard themselves with an availability probe, so a missing
+# adapter just skips.
+EXT_DIR="$(php-config --extension-dir 2>/dev/null || true)"
 OPT_DL=""
 for ext in gd imagick; do
   if "$PHP_BIN" -n -m | grep -qx "$ext"; then continue; fi
-  if "$PHP_BIN" -n -d extension="$ext" -m 2>/dev/null | grep -qx "$ext"; then
-    OPT_DL="$OPT_DL -d extension=$ext"
+  if [[ -n "$EXT_DIR" && -f "$EXT_DIR/$ext.so" ]]; then
+    OPT_DL="$OPT_DL -d extension=$EXT_DIR/$ext.so"
   fi
 done
 

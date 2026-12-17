@@ -23,6 +23,7 @@
 #include "preprocess.h"
 #include "warp.h"
 #include "embedding.h"
+#include "face_align.h"
 
 namespace {
 
@@ -202,6 +203,65 @@ void embeddingCheck() {
     std::printf("embedding reduce + reject ok\n");
 }
 
+void faceAlignCheck() {
+    ortv::ImageBuffer src;
+    src.width = 112;
+    src.height = 112;
+    src.channels = 3;
+    src.rowStride = static_cast<size_t>(112) * 3;
+    src.data.reset(new uint8_t[src.rowStride * 112]);
+    for (int32_t y = 0; y < 112; ++y) {
+        for (int32_t x = 0; x < 112; ++x) {
+            uint8_t *p = src.pixelAt(x, y);
+            p[0] = static_cast<uint8_t>(x);
+            p[1] = static_cast<uint8_t>(y);
+            p[2] = 128;
+        }
+    }
+
+    // ArcFace 112x112 template; matching landmarks make the transform identity.
+    ortv::FaceLandmarks lm = {{
+        {38.2946f, 51.6963f}, {73.5318f, 51.5014f}, {56.0252f, 71.7366f},
+        {41.5493f, 92.3655f}, {70.7299f, 92.2041f},
+    }};
+    ortv::ImageBuffer out = ortv::alignFace(src, lm, 112, 112);
+    if (out.width != 112 || out.height != 112) std::abort();
+    const uint8_t *center = out.pixelAt(56, 56);
+    if (center[0] != 56 || center[1] != 56) std::abort();
+
+    // A collapsed configuration and a non-finite landmark must be rejected.
+    ortv::FaceLandmarks flat = {{
+        {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f},
+    }};
+    bool rejected = false;
+    try {
+        ortv::alignFace(src, flat, 112, 112);
+    } catch (...) {
+        rejected = true;
+    }
+    if (!rejected) std::abort();
+
+    ortv::FaceLandmarks nanLm = flat;
+    nanLm[0] = {std::nanf(""), 0.0f};
+    rejected = false;
+    try {
+        ortv::alignFace(src, nanLm, 112, 112);
+    } catch (...) {
+        rejected = true;
+    }
+    if (!rejected) std::abort();
+
+    // Box fallback yields five finite proportions inside the box.
+    ortv::FaceLandmarks boxLm = ortv::faceLandmarksFromBox(10.0f, 20.0f, 110.0f, 120.0f);
+    for (const ortv::QuadPoint &p : boxLm) {
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || p.x < 10.0f ||
+            p.x > 110.0f || p.y < 20.0f || p.y > 120.0f) {
+            std::abort();
+        }
+    }
+    std::printf("face align ok\n");
+}
+
 #ifdef ORTV_TEST_JPEG_FAULT
 void jpegFaultCheck() {
     // Failure before create: a zeroed, not-yet-live decompressor must tear down
@@ -245,6 +305,7 @@ int main(int argc, char **argv) {
 
     warpCheck();
     embeddingCheck();
+    faceAlignCheck();
 
     // Resize row-cache stress: solid sources across down/up/non-square targets.
     ortv::ImageBuffer src = makeSolid(37, 29, 120);

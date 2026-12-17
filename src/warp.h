@@ -48,6 +48,13 @@ WarpTensor warpQuadToTensor(const ImageBuffer &img,
                             const std::array<QuadPoint, 4> &quad,
                             const WarpOptions &opts);
 
+/*
+ * Pack an already-sized owned RGB buffer into a normalized NCHW float32 tensor
+ * without resampling.  Used by the aligned face crop.  Throws DecodeError on an
+ * empty source or an invalid normalize config.
+ */
+WarpTensor flattenRgb(const ImageBuffer &img, const WarpNormalize &norm);
+
 }  // namespace ortv
 
 #endif  // PHP_ORT_VISION_WARP_H

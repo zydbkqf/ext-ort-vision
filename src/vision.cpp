@@ -39,6 +39,7 @@ extern "C" {
 #include "movenet.h"
 #include "segmentation.h"
 #include "embedding.h"
+#include "face_align.h"
 #include "vision_error.h"
 
 namespace {
@@ -623,6 +624,86 @@ bool parseRegionQuad(zval *region, std::array<ortv::QuadPoint, 4> &quad,
     const float by2 = static_cast<float>(zval_get_double(y2));
     quad = {{ortv::QuadPoint{bx1, by1}, ortv::QuadPoint{bx2, by1},
              ortv::QuadPoint{bx2, by2}, ortv::QuadPoint{bx1, by2}}};
+    return true;
+}
+
+bool parseFaceRegion(zval *region, ortv::FaceLandmarks &landmarks,
+                     float &boxX0, float &boxY0, float &boxX1, float &boxY1,
+                     bool &hasBox, double &score, bool &hasScore,
+                     std::string &error) {
+    hasBox = false;
+    hasScore = false;
+    if (region == nullptr || Z_TYPE_P(region) != IS_ARRAY) {
+        error = "face entry must be an array";
+        return false;
+    }
+    HashTable *ht = Z_ARRVAL_P(region);
+
+    zval *lm = zend_hash_str_find(ht, "landmarks", sizeof("landmarks") - 1);
+    if (lm != nullptr && Z_TYPE_P(lm) == IS_ARRAY) {
+        if (Z_ARRVAL_P(lm)->nNumOfElements != 5) {
+            error = "landmarks must have five points";
+            return false;
+        }
+        int32_t i = 0;
+        zval *pt;
+        ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(lm), pt) {
+            if (Z_TYPE_P(pt) != IS_ARRAY) {
+                error = "landmark must be an array";
+                return false;
+            }
+            zval *xv = zend_hash_str_find(Z_ARRVAL_P(pt), "x", 1);
+            zval *yv = zend_hash_str_find(Z_ARRVAL_P(pt), "y", 1);
+            if (xv == nullptr || yv == nullptr) {
+                error = "landmark needs x and y";
+                return false;
+            }
+            landmarks[i++] = {static_cast<float>(zval_get_double(xv)),
+                              static_cast<float>(zval_get_double(yv))};
+        }
+        ZEND_HASH_FOREACH_END();
+    }
+
+    zval *box = zend_hash_str_find(ht, "box", sizeof("box") - 1);
+    if (box != nullptr && Z_TYPE_P(box) == IS_ARRAY) {
+        HashTable *bt = Z_ARRVAL_P(box);
+        auto find = [&](const char *k) -> zval * {
+            return zend_hash_str_find(bt, k, std::strlen(k));
+        };
+        zval *x0 = find("x0"), *y0 = find("y0");
+        zval *x1 = find("x1"), *y1 = find("y1");
+        zval *x = find("x"), *y = find("y");
+        zval *w = find("width"), *h = find("height");
+        if (x0 != nullptr && y0 != nullptr && x1 != nullptr && y1 != nullptr) {
+            boxX0 = static_cast<float>(zval_get_double(x0));
+            boxY0 = static_cast<float>(zval_get_double(y0));
+            boxX1 = static_cast<float>(zval_get_double(x1));
+            boxY1 = static_cast<float>(zval_get_double(y1));
+        } else if (x != nullptr && y != nullptr && w != nullptr && h != nullptr) {
+            const float bx = static_cast<float>(zval_get_double(x));
+            const float by = static_cast<float>(zval_get_double(y));
+            boxX0 = bx;
+            boxY0 = by;
+            boxX1 = bx + static_cast<float>(zval_get_double(w));
+            boxY1 = by + static_cast<float>(zval_get_double(h));
+        } else {
+            error = "box needs x0/y0/x1/y1 or x/y/width/height";
+            return false;
+        }
+        hasBox = true;
+        if (lm == nullptr || Z_TYPE_P(lm) != IS_ARRAY) {
+            landmarks = ortv::faceLandmarksFromBox(boxX0, boxY0, boxX1, boxY1);
+        }
+    } else if (lm == nullptr || Z_TYPE_P(lm) != IS_ARRAY) {
+        error = "face needs five landmarks or a box";
+        return false;
+    }
+
+    zval *sv = zend_hash_str_find(ht, "score", sizeof("score") - 1);
+    if (sv != nullptr) {
+        score = zval_get_double(sv);
+        hasScore = true;
+    }
     return true;
 }
 
@@ -1716,6 +1797,152 @@ PHP_METHOD(OnnxRuntime_Vision_Face, detect) {
     }
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Face, recognize) {
+    zval *session_z = nullptr;
+    zval *image_z = nullptr;
+    zval *faces_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(3, 4)
+        Z_PARAM_ZVAL(session_z)
+        Z_PARAM_OBJECT_OF_CLASS(image_z, image_ce)
+        Z_PARAM_ARRAY(faces_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    auto *self = imageObjectFromZendObject(Z_OBJ_P(image_z));
+    if (self->buffer == nullptr) {
+        throwDecodeError("image is not decoded");
+        RETURN_THROWS();
+    }
+
+    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "width", 112));
+    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "height", 112));
+    if (modelW <= 0 || modelH <= 0) {
+        throwDecodeError("width and height must be positive");
+        RETURN_THROWS();
+    }
+
+    ortv::WarpNormalize norm;
+    norm.scale = static_cast<float>(optDouble(options_z, "scale", 1.0 / 255.0));
+    norm.mean = {0.5f, 0.5f, 0.5f};
+    norm.stdDev = {0.5f, 0.5f, 0.5f};
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *mean = zend_hash_str_find(Z_ARRVAL_P(options_z), "mean",
+                                        sizeof("mean") - 1);
+        if (mean != nullptr && Z_TYPE_P(mean) == IS_ARRAY &&
+            Z_ARRVAL_P(mean)->nNumOfElements == 3) {
+            norm.mean.clear();
+            zval *mv;
+            ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(mean), mv) {
+                norm.mean.push_back(static_cast<float>(zval_get_double(mv)));
+            }
+            ZEND_HASH_FOREACH_END();
+        }
+        zval *sd = zend_hash_str_find(Z_ARRVAL_P(options_z), "std",
+                                      sizeof("std") - 1);
+        if (sd != nullptr && Z_TYPE_P(sd) == IS_ARRAY &&
+            Z_ARRVAL_P(sd)->nNumOfElements == 3) {
+            norm.stdDev.clear();
+            zval *sv;
+            ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(sd), sv) {
+                norm.stdDev.push_back(static_cast<float>(zval_get_double(sv)));
+            }
+            ZEND_HASH_FOREACH_END();
+        }
+    }
+
+    ortv::EmbeddingOptions eopts;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *pool = zend_hash_str_find(Z_ARRVAL_P(options_z), "pooling",
+                                        sizeof("pooling") - 1);
+        if (pool != nullptr && Z_TYPE_P(pool) == IS_STRING) {
+            std::string mode(Z_STRVAL_P(pool));
+            if (mode == "none") eopts.pooling = ortv::EmbeddingPooling::None;
+            else if (mode == "mean") eopts.pooling = ortv::EmbeddingPooling::Mean;
+            else if (mode == "cls") eopts.pooling = ortv::EmbeddingPooling::Cls;
+            else {
+                throwDecodeError("pooling must be none, mean or cls");
+                RETURN_THROWS();
+            }
+        }
+        zval *normFlag = zend_hash_str_find(Z_ARRVAL_P(options_z), "normalize",
+                                            sizeof("normalize") - 1);
+        if (normFlag != nullptr) eopts.normalize = zend_is_true(normFlag);
+        eopts.dimensions = static_cast<int32_t>(
+            optLong(options_z, "dimensions", eopts.dimensions));
+        if (eopts.dimensions < 0) {
+            throwDecodeError("dimensions must be non-negative");
+            RETURN_THROWS();
+        }
+        zval *layout = zend_hash_str_find(Z_ARRVAL_P(options_z), "layout",
+                                          sizeof("layout") - 1);
+        if (layout != nullptr && Z_TYPE_P(layout) == IS_STRING) {
+            const char *order = Z_STRVAL_P(layout);
+            if (std::strcmp(order, "nchw") == 0) eopts.nchw = true;
+            else if (std::strcmp(order, "nhwc") == 0) eopts.nchw = false;
+            else {
+                throwDecodeError("layout must be nchw or nhwc");
+                RETURN_THROWS();
+            }
+        }
+    }
+
+    std::string err;
+    array_init(return_value);
+    zval *faceZ;
+    ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(faces_z), faceZ) {
+        ortv::FaceLandmarks landmarks;
+        float bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+        bool hasBox = false;
+        double score = 0.0;
+        bool hasScore = false;
+        if (!parseFaceRegion(faceZ, landmarks, bx0, by0, bx1, by1, hasBox,
+                             score, hasScore, err)) {
+            throwDecodeError(err);
+            RETURN_THROWS();
+        }
+
+        try {
+            ortv::ImageBuffer aligned =
+                ortv::alignFace(*self->buffer, landmarks, modelW, modelH);
+            ortv::WarpTensor tensor = ortv::flattenRgb(aligned, norm);
+
+            std::vector<float> head;
+            std::vector<int64_t> shape;
+            if (!runSessionHead(session_z, tensor.data, tensor.height, tensor.width,
+                                head, shape, err)) {
+                throwDecodeError(err);
+                RETURN_THROWS();
+            }
+            std::vector<float> vec = ortv::reduceEmbedding(head.data(), shape, eopts);
+
+            zval row;
+            array_init(&row);
+            add_assoc_long(&row, "dimensions", static_cast<long>(vec.size()));
+            zval data;
+            array_init(&data);
+            for (float v : vec) add_next_index_double(&data, v);
+            add_assoc_zval(&row, "data", &data);
+            if (hasScore) add_assoc_double(&row, "score", score);
+            if (hasBox) {
+                zval box;
+                array_init(&box);
+                add_assoc_double(&box, "x0", bx0);
+                add_assoc_double(&box, "y0", by0);
+                add_assoc_double(&box, "x1", bx1);
+                add_assoc_double(&box, "y1", by1);
+                add_assoc_zval(&row, "box", &box);
+            }
+            add_next_index_zval(return_value, &row);
+        } catch (...) {
+            convertCppException();
+            RETURN_THROWS();
+        }
+    }
+    ZEND_HASH_FOREACH_END();
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Pose, detect) {
     zend_string *bytes = nullptr;
     zval *shape_z = nullptr;
@@ -2506,8 +2733,17 @@ const zend_function_entry document_methods[] = {
     PHP_FE_END
 };
 
+ZEND_BEGIN_ARG_INFO(arginfo_face_recognize, 0)
+ZEND_ARG_INFO(0, session)
+ZEND_ARG_INFO(0, image)
+ZEND_ARG_INFO(0, faces)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
 const zend_function_entry face_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Face, detect, arginfo_face_detect,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Face, recognize, arginfo_face_recognize,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

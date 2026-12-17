@@ -138,6 +138,21 @@ pooling). `mean` averages token or spatial axes; `cls` keeps the first token
 row. A zero norm under normalization, a non-finite value, or an unsupported
 rank for the pooling mode is rejected.
 
+### Face recognition
+
+`Face::recognize(session, image, faces, options)` produces one ArcFace-style
+embedding per face. Each entry carries either `landmarks` — five points ordered
+left eye, right eye, nose, left mouth corner, right mouth corner — or a `box`
+(`x0/y0/x1/y1` or `x/y/width/height`). The five landmarks are mapped onto the
+112×112 template by a least-squares similarity and inverse-warped to the model
+input; a box-only region falls back to canonical proportions and cannot undo
+in-plane rotation. The aligned crop runs the session, then its head is pooled
+through the embedding options. Options: `width`/`height` (112), `scale`
+(1/255), `mean`/`std` (0.5×3), and the embedding `pooling`/`normalize`/
+`dimensions`/`layout`. Each returned row carries `{dimensions, data}`, plus
+the echoed `score` and `box` when present. Note the BlazeFace `detect` output
+carries six landmarks; pass its box here until a five-point detector is wired.
+
 ### Specialized heads
 
 All entries are static and decode a raw float32 head through an optional letterbox

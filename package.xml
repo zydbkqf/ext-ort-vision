@@ -62,6 +62,8 @@
    <file name="src/segmentation.h" role="src"/>
    <file name="src/embedding.cpp" role="src"/>
    <file name="src/embedding.h" role="src"/>
+   <file name="src/face_align.cpp" role="src"/>
+   <file name="src/face_align.h" role="src"/>
    <file name="src/gif_decoder.cpp" role="src"/>
    <file name="src/gif_decoder.h" role="src"/>
    <file name="src/avif_decoder.cpp" role="src"/>
@@ -117,6 +119,7 @@
   <file name="tests/038-movenet.phpt" role="test"/>
   <file name="tests/039-segmentation.phpt" role="test"/>
   <file name="tests/040-embedder-vector.phpt" role="test"/>
+  <file name="tests/041-face-recognize-validation.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

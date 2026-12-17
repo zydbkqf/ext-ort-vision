@@ -212,4 +212,44 @@ WarpTensor warpQuadToTensor(const ImageBuffer &img,
     return out;
 }
 
+WarpTensor flattenRgb(const ImageBuffer &img, const WarpNormalize &norm) {
+    if (img.empty()) {
+        throw DecodeError("flatten: source image is empty");
+    }
+    if (norm.mean.size() != 0 && norm.mean.size() != 3) {
+        throw DecodeError("flatten mean must have three entries");
+    }
+    if (norm.stdDev.size() != 0 && norm.stdDev.size() != 3) {
+        throw DecodeError("flatten stdDev must have three entries");
+    }
+    if (!std::isfinite(norm.scale)) {
+        throw DecodeError("flatten normalize.scale must be finite");
+    }
+    for (float mean : norm.mean) {
+        if (!std::isfinite(mean)) throw DecodeError("flatten mean entries must be finite");
+    }
+    for (float sd : norm.stdDev) {
+        if (!(sd > 0.0f) || !std::isfinite(sd)) {
+            throw DecodeError("flatten stdDev entries must be positive");
+        }
+    }
+
+    const size_t pixels = static_cast<size_t>(img.width) * img.height;
+    WarpTensor out;
+    out.width = img.width;
+    out.height = img.height;
+    out.data.resize(pixels * 3, 0.0f);
+
+    for (size_t channel = 0; channel < 3; ++channel) {
+        const float mean = norm.mean.empty() ? 0.0f : norm.mean[channel];
+        const float sd = norm.stdDev.empty() ? 1.0f : norm.stdDev[channel];
+        const size_t base = channel * pixels;
+        for (size_t i = 0; i < pixels; ++i) {
+            const float value = static_cast<float>(img.data[i * 3 + channel]);
+            out.data[base + i] = (value * norm.scale - mean) / sd;
+        }
+    }
+    return out;
+}
+
 }  // namespace ortv

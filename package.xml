@@ -52,6 +52,14 @@
    <file name="src/warp.h" role="src"/>
    <file name="src/classify.cpp" role="src"/>
    <file name="src/classify.h" role="src"/>
+   <file name="src/document.cpp" role="src"/>
+   <file name="src/document.h" role="src"/>
+   <file name="src/blazeface.cpp" role="src"/>
+   <file name="src/blazeface.h" role="src"/>
+   <file name="src/movenet.cpp" role="src"/>
+   <file name="src/movenet.h" role="src"/>
+   <file name="src/segmentation.cpp" role="src"/>
+   <file name="src/segmentation.h" role="src"/>
    <file name="src/gif_decoder.cpp" role="src"/>
    <file name="src/gif_decoder.h" role="src"/>
    <file name="src/avif_decoder.cpp" role="src"/>
@@ -102,6 +110,10 @@
   <file name="tests/033-ocr-classify-head.phpt" role="test"/>
   <file name="tests/034-ocr-result-objects.phpt" role="test"/>
   <file name="tests/035-classifier-topk.phpt" role="test"/>
+  <file name="tests/036-document-quad-mask.phpt" role="test"/>
+  <file name="tests/037-blazeface.phpt" role="test"/>
+  <file name="tests/038-movenet.phpt" role="test"/>
+  <file name="tests/039-segmentation.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

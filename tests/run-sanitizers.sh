@@ -22,7 +22,8 @@ libs="$(pkg-config --libs libjpeg libpng zlib 2>/dev/null || true)"
 # harness feeds only JPEG/PNG fixtures.
 sources="src/decoder.cpp src/image_buffer.cpp src/jpeg_decoder.cpp \
 src/png_decoder.cpp src/webp_decoder.cpp src/gif_decoder.cpp src/avif_decoder.cpp \
-src/exif_orientation.cpp src/preprocess.cpp src/recognition.cpp src/db_detection.cpp src/warp.cpp src/classify.cpp"
+src/exif_orientation.cpp src/preprocess.cpp src/recognition.cpp src/db_detection.cpp src/warp.cpp src/classify.cpp \
+src/document.cpp src/blazeface.cpp src/movenet.cpp src/segmentation.cpp"
 
 "$cxx" -std=c++17 -g -O1 -fno-omit-frame-pointer \
     -fsanitize=address,undefined -fno-common \

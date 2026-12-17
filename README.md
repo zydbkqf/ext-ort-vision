@@ -128,6 +128,37 @@ time.
 `softmax` (true), `topK` (1; clamped to the label table size). This is the
 generic image classifier; the OCR angle classifier stays on `Ocr::classifyHead`.
 
+### Specialized heads
+
+All entries are static and decode a raw float32 head through an optional letterbox
+geometry (`imageW/imageH/scale/padX/padY`, plus `modelW/modelH` where the head
+needs the input size); coordinates come back in source pixels.
+
+- `Document::detectQuad(bytes, shape, options)` — direct four-corner regressor,
+  shapes `[8]`, `[1,8]`, `[4,2]`, `[1,4,2]`, `[1,1,4,2]` ordered TL, TR, BR, BL.
+  Returns `{x1,y1,x2,y2,score,quad:[{x,y}×4]}` or an empty array. Options:
+  `normalized` (true), `score` (1.0), `modelW/modelH` (128).
+- `Document::detectMask(bytes, shape, options)` — boundary quad from a mask
+  `[H,W]`, `[1,H,W]`, `[1,1,H,W]`, `[1,C,H,W]` (channel 0). Options: `threshold`
+  (0.5), `minSize` (64), `activation` (`auto`/`none`/`sigmoid`), `region`
+  (`all`/`largest`).
+- `Face::detect(regressors, regShape, classifiers, clsShape, options)` — BlazeFace
+  short-range decoder, `[1,896,16]` regressors and `[1,896,1]` confidence; a head
+  whose maximum exceeds 1 is sigmoid-activated. Returns rows with a box and six
+  landmarks (`left_eye`, `right_eye`, `nose`, `mouth`, `left_ear`, `right_ear`).
+  Options: `scoreThreshold` (0.5), `iouThreshold` (0.45), `maxDetections` (100).
+- `Pose::detect(bytes, shape, options)` — MoveNet single-person decoder,
+  `[1,1,17,3]` or `[1,17,3]` rows of `(y, x, score)` in COCO order. Returns at
+  most one row with a box and 17 joints; empty when mean visibility is below
+  `personThreshold`. Options: `normalized` (true), `keypointThreshold` (0.2),
+  `personThreshold` (0.3), `modelW/modelH` (192).
+- `Segmenter::segment(predictions, predShape, prototypes, protoShape, options)` —
+  YOLOv8-seg decoder; predictions `[1, 4+classes+32, anchors]` or transposed,
+  prototypes `[1,32,h,w]` or `[1,h,w,32]`. Each kept instance carries a cropped
+  uint8 mask (255 inside, 0 outside) plus `width/height`. Options: `scoreThreshold`
+  (0.25), `iouThreshold` (0.45), `maskThreshold` (0.5), `maxDetections` (100),
+  `maxMaskExtent` (512).
+
 ### OCR
 
 The `Ocr` class mirrors the two-stage PaddleOCR / CRNN split: a DB text-line

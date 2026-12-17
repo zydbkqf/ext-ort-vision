@@ -9,6 +9,8 @@
 #ifndef PHP_ORT_VISION_PREPROCESS_H
 #define PHP_ORT_VISION_PREPROCESS_H
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -38,6 +40,19 @@ struct ModelInput {
     int32_t height = 0;
     LetterboxGeo geo;
 };
+
+/* Model-input pixel -> source pixel, clamped to the source extent. */
+inline void mapModelPoint(const LetterboxGeo &geo, float &x, float &y) {
+    const float inv = geo.scale > 0.0f ? 1.0f / geo.scale : 1.0f;
+    x = std::clamp((x - geo.padX) * inv, 0.0f, static_cast<float>(geo.srcW));
+    y = std::clamp((y - geo.padY) * inv, 0.0f, static_cast<float>(geo.srcH));
+}
+
+/* Source pixel -> model-input pixel (inverse of mapModelPoint, unbounded). */
+inline void mapSourcePoint(const LetterboxGeo &geo, float &x, float &y) {
+    x = x * geo.scale + geo.padX;
+    y = y * geo.scale + geo.padY;
+}
 
 /*
  * Resize `img` to dstW x dstH with the OpenCV 8U INTER_LINEAR separable

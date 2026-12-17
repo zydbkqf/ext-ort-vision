@@ -34,6 +34,10 @@ extern "C" {
 #include "db_detection.h"
 #include "warp.h"
 #include "classify.h"
+#include "document.h"
+#include "blazeface.h"
+#include "movenet.h"
+#include "segmentation.h"
 #include "vision_error.h"
 
 namespace {
@@ -457,6 +461,45 @@ double optDouble(zval *opts, const char *key, double def) {
     if (opts == nullptr || Z_TYPE_P(opts) != IS_ARRAY) return def;
     zval *v = zend_hash_str_find(Z_ARRVAL_P(opts), key, std::strlen(key));
     return v == nullptr ? def : zval_get_double(v);
+}
+
+bool floatBufferOk(const std::vector<int64_t> &shape, size_t byteLen,
+                   size_t &floats, std::string &error) {
+    if (byteLen % sizeof(float) != 0) {
+        error = "head byte size is not a whole number of float32";
+        return false;
+    }
+    size_t elements = 1;
+    for (int64_t dim : shape) {
+        if (dim <= 0) {
+            error = "head shape entries must be positive";
+            return false;
+        }
+        const size_t d = static_cast<size_t>(dim);
+        if (elements > std::numeric_limits<size_t>::max() / d) {
+            error = "head shape overflows";
+            return false;
+        }
+        elements *= d;
+    }
+    floats = byteLen / sizeof(float);
+    if (floats != elements) {
+        error = "head byte size does not match shape";
+        return false;
+    }
+    return true;
+}
+
+ortv::LetterboxGeo geoFromOptions(zval *options, int32_t modelW, int32_t modelH) {
+    ortv::LetterboxGeo geo;
+    geo.srcW = static_cast<int32_t>(optLong(options, "imageW", modelW));
+    geo.srcH = static_cast<int32_t>(optLong(options, "imageH", modelH));
+    geo.dstW = modelW;
+    geo.dstH = modelH;
+    geo.scale = static_cast<float>(optDouble(options, "scale", 1.0));
+    geo.padX = static_cast<int32_t>(optLong(options, "padX", 0));
+    geo.padY = static_cast<int32_t>(optLong(options, "padY", 0));
+    return geo;
 }
 
 ortv::YoloDecodeOptions yoloOptions(const DetectorOptions &dopts) {
@@ -1389,6 +1432,354 @@ PHP_METHOD(OnnxRuntime_Vision_Classifier, classify) {
     }
 }
 
+static void appendQuad(zval &row, const std::array<ortv::QuadPoint, 4> &quad) {
+    zval q;
+    array_init(&q);
+    for (int32_t i = 0; i < 4; ++i) {
+        zval pt;
+        array_init(&pt);
+        add_assoc_double(&pt, "x", quad[i].x);
+        add_assoc_double(&pt, "y", quad[i].y);
+        add_next_index_zval(&q, &pt);
+    }
+    add_assoc_zval(&row, "quad", &q);
+}
+
+static void appendDocumentRow(zval &returnValue, const ortv::DocumentResult &r) {
+    zval row;
+    array_init(&row);
+    add_assoc_double(&row, "x1", r.x1);
+    add_assoc_double(&row, "y1", r.y1);
+    add_assoc_double(&row, "x2", r.x2);
+    add_assoc_double(&row, "y2", r.y2);
+    add_assoc_double(&row, "score", r.score);
+    appendQuad(row, r.quad);
+    add_next_index_zval(&returnValue, &row);
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Document, detectQuad) {
+    zend_string *bytes = nullptr;
+    zval *shape_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_STR(bytes)
+        Z_PARAM_ARRAY(shape_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> shape;
+    std::string error;
+    if (!parseShape(shape_z, shape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    size_t floats = 0;
+    if (!floatBufferOk(shape, ZSTR_LEN(bytes), floats, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    ortv::DocumentQuadOptions qopts;
+    qopts.normalized = optLong(options_z, "normalized", 1) != 0;
+    qopts.score = static_cast<float>(optDouble(options_z, "score", qopts.score));
+    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 128));
+    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 128));
+    ortv::LetterboxGeo geo = geoFromOptions(options_z, modelW, modelH);
+
+    try {
+        std::vector<float> head(floats);
+        std::memcpy(head.data(), ZSTR_VAL(bytes), floats * sizeof(float));
+        std::optional<ortv::DocumentResult> r =
+            ortv::detectDocumentQuad(head.data(), shape, geo, qopts);
+        array_init(return_value);
+        if (r.has_value()) appendDocumentRow(*return_value, *r);
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Document, detectMask) {
+    zend_string *bytes = nullptr;
+    zval *shape_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_STR(bytes)
+        Z_PARAM_ARRAY(shape_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> shape;
+    std::string error;
+    if (!parseShape(shape_z, shape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    if (shape.size() < 2 || shape.size() > 4) {
+        throwDecodeError("document mask shape must be [H,W], [1,H,W], "
+                         "[1,1,H,W] or [1,C,H,W]");
+        RETURN_THROWS();
+    }
+    const int32_t height = static_cast<int32_t>(shape[shape.size() - 2]);
+    const int32_t width = static_cast<int32_t>(shape[shape.size() - 1]);
+    size_t floats = 0;
+    if (!floatBufferOk(shape, ZSTR_LEN(bytes), floats, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    ortv::DocumentMaskOptions mopts;
+    mopts.threshold = static_cast<float>(optDouble(options_z, "threshold", mopts.threshold));
+    mopts.minSize = static_cast<int32_t>(optLong(options_z, "minSize", mopts.minSize));
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *act = zend_hash_str_find(Z_ARRVAL_P(options_z), "activation",
+                                        sizeof("activation") - 1);
+        if (act != nullptr && Z_TYPE_P(act) == IS_STRING) {
+            const std::string v = ZSTR_VAL(Z_STR_P(act));
+            if (v == "sigmoid") mopts.activation = ortv::DocMaskActivation::Sigmoid;
+            else if (v == "none") mopts.activation = ortv::DocMaskActivation::None;
+            else mopts.activation = ortv::DocMaskActivation::Auto;
+        }
+        zval *region = zend_hash_str_find(Z_ARRVAL_P(options_z), "region",
+                                          sizeof("region") - 1);
+        if (region != nullptr && Z_TYPE_P(region) == IS_STRING &&
+            std::string(ZSTR_VAL(Z_STR_P(region))) == "largest") {
+            mopts.region = ortv::DocMaskRegion::Largest;
+        }
+    }
+
+    ortv::LetterboxGeo geo = geoFromOptions(options_z, width, height);
+
+    try {
+        std::vector<float> map(floats);
+        std::memcpy(map.data(), ZSTR_VAL(bytes), floats * sizeof(float));
+        std::optional<ortv::DocumentResult> r =
+            ortv::detectDocumentMask(map.data(), shape, geo, mopts);
+        array_init(return_value);
+        if (r.has_value()) appendDocumentRow(*return_value, *r);
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Face, detect) {
+    zend_string *regBytes = nullptr;
+    zval *regShape_z = nullptr;
+    zend_string *clsBytes = nullptr;
+    zval *clsShape_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(4, 5)
+        Z_PARAM_STR(regBytes)
+        Z_PARAM_ARRAY(regShape_z)
+        Z_PARAM_STR(clsBytes)
+        Z_PARAM_ARRAY(clsShape_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> regShape, clsShape;
+    std::string error;
+    if (!parseShape(regShape_z, regShape, error) ||
+        !parseShape(clsShape_z, clsShape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    size_t regFloats = 0, clsFloats = 0;
+    if (!floatBufferOk(regShape, ZSTR_LEN(regBytes), regFloats, error) ||
+        !floatBufferOk(clsShape, ZSTR_LEN(clsBytes), clsFloats, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    ortv::BlazeFaceOptions bopts;
+    bopts.scoreThreshold =
+        static_cast<float>(optDouble(options_z, "scoreThreshold", bopts.scoreThreshold));
+    bopts.iouThreshold =
+        static_cast<float>(optDouble(options_z, "iouThreshold", bopts.iouThreshold));
+    bopts.maxDetections =
+        static_cast<int32_t>(optLong(options_z, "maxDetections", bopts.maxDetections));
+    ortv::LetterboxGeo geo = geoFromOptions(options_z, 128, 128);
+
+    try {
+        std::vector<float> reg(regFloats), cls(clsFloats);
+        std::memcpy(reg.data(), ZSTR_VAL(regBytes), regFloats * sizeof(float));
+        std::memcpy(cls.data(), ZSTR_VAL(clsBytes), clsFloats * sizeof(float));
+        std::vector<ortv::FaceDetection> faces =
+            ortv::detectBlazeFace(reg.data(), regShape, cls.data(), clsShape,
+                                  geo, bopts);
+        array_init(return_value);
+        for (const ortv::FaceDetection &f : faces) {
+            zval row;
+            array_init(&row);
+            add_assoc_double(&row, "x1", f.x1);
+            add_assoc_double(&row, "y1", f.y1);
+            add_assoc_double(&row, "x2", f.x2);
+            add_assoc_double(&row, "y2", f.y2);
+            add_assoc_double(&row, "score", f.score);
+            zval kps;
+            array_init(&kps);
+            for (const ortv::FaceKeypoint &k : f.keypoints) {
+                zval pt;
+                array_init(&pt);
+                add_assoc_double(&pt, "x", k.point.x);
+                add_assoc_double(&pt, "y", k.point.y);
+                add_assoc_double(&pt, "score", k.score);
+                add_assoc_stringl(&pt, "name", k.name.c_str(), k.name.size());
+                add_next_index_zval(&kps, &pt);
+            }
+            add_assoc_zval(&row, "keypoints", &kps);
+            add_next_index_zval(return_value, &row);
+        }
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Pose, detect) {
+    zend_string *bytes = nullptr;
+    zval *shape_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_STR(bytes)
+        Z_PARAM_ARRAY(shape_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> shape;
+    std::string error;
+    if (!parseShape(shape_z, shape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    size_t floats = 0;
+    if (!floatBufferOk(shape, ZSTR_LEN(bytes), floats, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    ortv::MoveNetOptions popts;
+    popts.normalized = optLong(options_z, "normalized", 1) != 0;
+    popts.keypointThreshold = static_cast<float>(
+        optDouble(options_z, "keypointThreshold", popts.keypointThreshold));
+    popts.personThreshold = static_cast<float>(
+        optDouble(options_z, "personThreshold", popts.personThreshold));
+    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 192));
+    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 192));
+    ortv::LetterboxGeo geo = geoFromOptions(options_z, modelW, modelH);
+
+    try {
+        std::vector<float> head(floats);
+        std::memcpy(head.data(), ZSTR_VAL(bytes), floats * sizeof(float));
+        std::vector<ortv::PoseDetection> people =
+            ortv::detectMoveNet(head.data(), shape, geo, popts);
+        array_init(return_value);
+        for (const ortv::PoseDetection &p : people) {
+            zval row;
+            array_init(&row);
+            add_assoc_double(&row, "x1", p.x1);
+            add_assoc_double(&row, "y1", p.y1);
+            add_assoc_double(&row, "x2", p.x2);
+            add_assoc_double(&row, "y2", p.y2);
+            add_assoc_double(&row, "score", p.score);
+            zval kps;
+            array_init(&kps);
+            for (const ortv::PoseKeypoint &k : p.keypoints) {
+                zval pt;
+                array_init(&pt);
+                add_assoc_double(&pt, "x", k.point.x);
+                add_assoc_double(&pt, "y", k.point.y);
+                add_assoc_double(&pt, "score", k.score);
+                add_assoc_stringl(&pt, "name", k.name.c_str(), k.name.size());
+                add_next_index_zval(&kps, &pt);
+            }
+            add_assoc_zval(&row, "keypoints", &kps);
+            add_next_index_zval(return_value, &row);
+        }
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
+PHP_METHOD(OnnxRuntime_Vision_Segmenter, segment) {
+    zend_string *predBytes = nullptr;
+    zval *predShape_z = nullptr;
+    zend_string *protoBytes = nullptr;
+    zval *protoShape_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(4, 5)
+        Z_PARAM_STR(predBytes)
+        Z_PARAM_ARRAY(predShape_z)
+        Z_PARAM_STR(protoBytes)
+        Z_PARAM_ARRAY(protoShape_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> predShape, protoShape;
+    std::string error;
+    if (!parseShape(predShape_z, predShape, error) ||
+        !parseShape(protoShape_z, protoShape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    size_t predFloats = 0, protoFloats = 0;
+    if (!floatBufferOk(predShape, ZSTR_LEN(predBytes), predFloats, error) ||
+        !floatBufferOk(protoShape, ZSTR_LEN(protoBytes), protoFloats, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    ortv::SegmentationOptions sopts;
+    sopts.scoreThreshold =
+        static_cast<float>(optDouble(options_z, "scoreThreshold", sopts.scoreThreshold));
+    sopts.iouThreshold =
+        static_cast<float>(optDouble(options_z, "iouThreshold", sopts.iouThreshold));
+    sopts.maskThreshold =
+        static_cast<float>(optDouble(options_z, "maskThreshold", sopts.maskThreshold));
+    sopts.maxDetections =
+        static_cast<int32_t>(optLong(options_z, "maxDetections", sopts.maxDetections));
+    sopts.maxMaskExtent =
+        static_cast<int32_t>(optLong(options_z, "maxMaskExtent", sopts.maxMaskExtent));
+    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 640));
+    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 640));
+    ortv::LetterboxGeo geo = geoFromOptions(options_z, modelW, modelH);
+
+    try {
+        std::vector<float> pred(predFloats), proto(protoFloats);
+        std::memcpy(pred.data(), ZSTR_VAL(predBytes), predFloats * sizeof(float));
+        std::memcpy(proto.data(), ZSTR_VAL(protoBytes), protoFloats * sizeof(float));
+        std::vector<ortv::Segmentation> segs =
+            ortv::segmentYolo(pred.data(), predShape, proto.data(), protoShape,
+                              geo, sopts);
+        array_init(return_value);
+        for (const ortv::Segmentation &s : segs) {
+            zval row;
+            array_init(&row);
+            add_assoc_long(&row, "classId", s.classId);
+            add_assoc_double(&row, "score", s.score);
+            add_assoc_double(&row, "x1", s.x1);
+            add_assoc_double(&row, "y1", s.y1);
+            add_assoc_double(&row, "x2", s.x2);
+            add_assoc_double(&row, "y2", s.y2);
+            add_assoc_long(&row, "width", s.width);
+            add_assoc_long(&row, "height", s.height);
+            add_assoc_stringl(&row, "mask",
+                              reinterpret_cast<const char *>(s.mask.data()),
+                              s.mask.size());
+            add_next_index_zval(return_value, &row);
+        }
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Ocr, detectLines) {
     zval *session_z = nullptr;
     zval *image_z = nullptr;
@@ -1984,6 +2375,66 @@ const zend_function_entry classifier_methods[] = {
     PHP_FE_END
 };
 
+ZEND_BEGIN_ARG_INFO(arginfo_document_quad, 0)
+ZEND_ARG_INFO(0, bytes)
+ZEND_ARG_INFO(0, shape)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO(arginfo_document_mask, 0)
+ZEND_ARG_INFO(0, bytes)
+ZEND_ARG_INFO(0, shape)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO(arginfo_face_detect, 0)
+ZEND_ARG_INFO(0, regressors)
+ZEND_ARG_INFO(0, regressorShape)
+ZEND_ARG_INFO(0, classifiers)
+ZEND_ARG_INFO(0, classifierShape)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO(arginfo_pose_detect, 0)
+ZEND_ARG_INFO(0, bytes)
+ZEND_ARG_INFO(0, shape)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO(arginfo_segmenter_segment, 0)
+ZEND_ARG_INFO(0, predictions)
+ZEND_ARG_INFO(0, predictionShape)
+ZEND_ARG_INFO(0, prototypes)
+ZEND_ARG_INFO(0, prototypeShape)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
+const zend_function_entry document_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_Document, detectQuad, arginfo_document_quad,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Document, detectMask, arginfo_document_mask,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_FE_END
+};
+
+const zend_function_entry face_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_Face, detect, arginfo_face_detect,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_FE_END
+};
+
+const zend_function_entry pose_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_Pose, detect, arginfo_pose_detect,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_FE_END
+};
+
+const zend_function_entry segmenter_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_Segmenter, segment, arginfo_segmenter_segment,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_FE_END
+};
+
 const zend_function_entry detector_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Detector, detect, arginfo_detector_detect,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
@@ -2088,6 +2539,22 @@ PHP_MINIT_FUNCTION(ort_vision) {
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Classifier", classifier_methods);
+    zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Document", document_methods);
+    zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Face", face_methods);
+    zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Pose", pose_methods);
+    zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Segmenter", segmenter_methods);
     zend_register_internal_class_with_flags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 

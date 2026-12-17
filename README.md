@@ -155,11 +155,14 @@ as `Detector::detect`:
   `TextRegion`). `regions` accepts `TextRegion` objects or arrays with a
   `quad` of four `{x,y}` points or `x1/y1/x2/y2` bounds. Options: `height`
   (48), `width` (0 = dynamic), `minWidth` (320), `maxWidth` (4096),
-  `blankIndex`, `softmax`, `scale` (1/255), `mean`/`std` (0.5). An optional
-  second angle session is enabled with `classifierSession` +
+  `blankIndex`, `softmax`, `scale` (1/255), `mean`/`std` (0.5), `minScore`
+  (0 = keep every line; drop a line whose CTC average confidence is below it).
+  An optional second angle session is enabled with `classifierSession` +
   `classifierLabels` (`["0","180"]`), `classifierWidth` (196),
-  `classifierHeight` (48), `classifierSoftmax`; index 1 rotates the quad 180°
-  and reports `rotation: 180`. Model weights are not packaged.
+  `classifierHeight` (48), `classifierSoftmax`, `classifierMinScore` (0 = flip
+  to 180 on argmax 1; otherwise only when that class's score reaches the
+  threshold); index 1 rotates the quad 180° and reports `rotation: 180`.
+  Model weights are not packaged.
 
 ## Platforms
 

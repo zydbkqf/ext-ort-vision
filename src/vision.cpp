@@ -491,6 +491,7 @@ struct OcrRecognizeOptions {
     float scale = 1.0f / 255.0f;
     std::vector<float> mean{0.5f, 0.5f, 0.5f};
     std::vector<float> stdDev{0.5f, 0.5f, 0.5f};
+    float minScore = 0.0f;
 };
 
 struct OcrClassifierConfig {
@@ -500,6 +501,7 @@ struct OcrClassifierConfig {
     int32_t height = 48;
     bool softmax = true;
     bool active = false;
+    float minScore = 0.0f;
 };
 
 std::array<ortv::QuadPoint, 4> rotateQuad180(
@@ -1429,6 +1431,7 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
                                         sizeof("softmax") - 1);
         ropts.softmax = soft != nullptr && zend_is_true(soft);
         ropts.scale = static_cast<float>(optDouble(options_z, "scale", ropts.scale));
+        ropts.minScore = static_cast<float>(optDouble(options_z, "minScore", ropts.minScore));
 
         zval *mean = zend_hash_str_find(Z_ARRVAL_P(options_z), "mean", sizeof("mean") - 1);
         if (mean != nullptr && Z_TYPE_P(mean) == IS_ARRAY &&
@@ -1478,6 +1481,8 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
                     sizeof("classifierSoftmax") - 1);
                 cls.softmax =
                     csoft == nullptr ? cls.softmax : zend_is_true(csoft);
+                cls.minScore = static_cast<float>(
+                    optDouble(options_z, "classifierMinScore", cls.minScore));
             }
         }
     }
@@ -1543,7 +1548,7 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
                 copts.softmax = cls.softmax;
                 ortv::Classification top =
                     ortv::classifyTop(chead.data(), n, cls.labels, copts);
-                if (top.index == 1) {
+                if (top.index == 1 && top.score >= cls.minScore) {
                     rotation = 180;
                     quad = rotateQuad180(quad);
                 }
@@ -1609,6 +1614,10 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
             ctc.softmax = ropts.softmax;
             ortv::Recognition rec =
                 ortv::decodeCtc(head.data(), steps, classes, charset, ctc);
+
+            if (rec.score < ropts.minScore) {
+                continue;
+            }
 
             double x1 = quad[0].x, y1 = quad[0].y, x2 = quad[0].x, y2 = quad[0].y;
             for (const ortv::QuadPoint &p : quad) {

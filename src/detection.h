@@ -1,8 +1,8 @@
 /*
  * YOLO detection postprocess: decode the raw model head into source-image
- * boxes, run class-aware NMS, and map coordinates back through the letterbox
- * geometry.  This module is pure C++ over plain arrays; it does not touch
- * Zend objects or ORT handles.
+ * boxes, run class-aware NMS (raw heads only), and map coordinates back
+ * through the letterbox geometry.  This module is pure C++ over plain arrays;
+ * it does not touch Zend objects or ORT handles.
  */
 
 #ifndef PHP_ORT_VISION_DETECTION_H
@@ -34,36 +34,45 @@ struct DetectionResult {
     std::vector<Detection> detections;
 };
 
-/*
- * v1 YOLO export contract this adapter accepts; other input/output layouts
- * are rejected rather than inferred.  The input is 1 x 3 x H x W float32
- * NCHW; the first output is 1 x (4 + numClasses) x anchors float32, channel
- * first, box cxcywh in model pixels, the class branch already sigmoid-activated
- * inside the exported graph, and NMS runs here.
- */
-struct YoloModelSpec {
-    int32_t inputChannels = 3;
-    int32_t outputRank = 3;
-    int32_t outputBatch = 1;
-    const char *boxFormat = "cxcywh";
-    bool scoreSigmoidInGraph = true;
-    bool internalNms = true;
+struct YoloDecodeOptions {
+    float confThresh = 0.25f;
+    float iouThresh = 0.45f;
+    int32_t maxDet = 300;
+
+    /* Expected number of detection classes for a raw head.  When > 0 the
+     * channel axis is pinned to the dimension equal to classes + 4, which
+     * removes the need to guess the layout from axis sizes.  0 leaves the
+     * layout to the smaller-axis heuristic. */
+    int32_t expectedClasses = 0;
+
+    /* True for a NMS-free / end-to-end head such as YOLOv10 emitting
+     * [1, N, 6] rows of (x0, y0, x1, y1, score, classId).  Such rows are
+     * kept as final detections: sorted by score and capped, but never
+     * suppressed a second time.  False for the raw v8/v11 head. */
+    bool endToEnd = false;
 };
 
 /*
- * Decode a YOLO head with shape [1, 4 + numClasses, anchors], row-major over
- * anchors: element (row, anchor) at head[row * anchors + anchor].  Boxes are
- * cxcywh in model-input pixels.  The class branch is sigmoid-activated inside
- * the exported graph, so class values are probabilities in 0..1 and the best
- * score is taken directly.  Candidates below `confThresh` are dropped; a
- * class-aware NMS keeps boxes above `iouThresh` IoU, capped at `maxDet`.
- * Boxes are mapped back to source-image pixels through `geo` and clamped to the
- * image bounds.
+ * Decode the first output of a YOLO model.  `dimA`/`dimB` are the two rank-3
+ * output axes after the batch axis (shape [1, dimA, dimB]).
+ *
+ * Raw head (endToEnd = false) accepts either channel-first
+ * [1, 4 + numClasses, anchors] (Ultralytics default) or a candidate-first
+ * [1, anchors, 4 + numClasses] transposed export.  The smaller axis is the
+ * channel axis; equal axes are rejected rather than guessed at.  Boxes are
+ * cxcywh in model-input pixels, the class branch is sigmoid-activated inside
+ * the graph, and class-aware NMS runs here.
+ *
+ * End-to-end head (endToEnd = true) requires [1, N, 6]: xyxy boxes in model
+ * space plus score and classId, already final detections.
+ *
+ * Candidates below `confThresh` are dropped; boxes are mapped back to source
+ * pixels through `geo` and clamped to the image bounds.  Throws DecodeError on
+ * an unrecognized layout.
  */
-DetectionResult decodeYoloHead(const float *head, size_t anchors,
-                              int32_t numClasses, const LetterboxGeo &geo,
-                              float confThresh, float iouThresh,
-                              int32_t maxDet);
+DetectionResult decodeYoloHead(const float *head, int64_t dimA, int64_t dimB,
+                               const YoloDecodeOptions &opts,
+                               const LetterboxGeo &geo);
 
 }  // namespace ortv
 

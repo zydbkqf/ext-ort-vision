@@ -99,6 +99,16 @@ advanced, decomposed hook: it exposes a raw resize to an owned RGB byte buffer
 for composition and test verification, rather than the end-to-end detection
 path. The primary entry point remains `Detector::detect`.
 
+### Detection heads
+
+`decodeHead` / `detect` accept YOLOv8/v11 raw heads in either channel-first
+`[1, 4+nc, anchors]` (Ultralytics default) or a candidate-first transposed
+`[1, anchors, 4+nc]` layout; the `classes` option pins the channel axis.
+YOLOv10 NMS-free / end-to-end heads emit `[1, N, 6]` rows of
+`(x0, y0, x1, y1, score, classId)`; pass `'endToEnd' => true`, and rows are
+kept as final detections — sorted by score and capped, not suppressed a second
+time.
+
 ## Platforms
 
 | Platform | Status |

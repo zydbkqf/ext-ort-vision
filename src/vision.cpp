@@ -1,5 +1,6 @@
 #include "php_ort_vision.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <limits>
@@ -246,6 +247,7 @@ struct DetectorOptions {
     int32_t pad = 114;
     float conf = 0.25f;
     float iou = 0.45f;
+    bool endToEnd = false;
 };
 
 bool parseShape(zval *zv, std::vector<int64_t> &shape, std::string &error) {
@@ -326,6 +328,8 @@ bool parseDetectorOptions(zval *zv, DetectorOptions &opts, std::string &error) {
     if (conf != nullptr) opts.conf = static_cast<float>(zval_get_double(conf));
     zval *iou = zend_hash_str_find(ht, "iou", sizeof("iou") - 1);
     if (iou != nullptr) opts.iou = static_cast<float>(zval_get_double(iou));
+    zval *e2e = zend_hash_str_find(ht, "endToEnd", sizeof("endToEnd") - 1);
+    if (e2e != nullptr) opts.endToEnd = zend_is_true(e2e);
 
     if (opts.modelW <= 0 || opts.modelH <= 0 || opts.classes <= 0) {
         error = "modelW, modelH and classes must be positive";
@@ -348,6 +352,16 @@ double optDouble(zval *opts, const char *key, double def) {
     if (opts == nullptr || Z_TYPE_P(opts) != IS_ARRAY) return def;
     zval *v = zend_hash_str_find(Z_ARRVAL_P(opts), key, std::strlen(key));
     return v == nullptr ? def : zval_get_double(v);
+}
+
+ortv::YoloDecodeOptions yoloOptions(const DetectorOptions &dopts) {
+    ortv::YoloDecodeOptions o;
+    o.confThresh = dopts.conf;
+    o.iouThresh = dopts.iou;
+    o.maxDet = dopts.maxDet;
+    o.expectedClasses = dopts.classes;
+    o.endToEnd = dopts.endToEnd;
+    return o;
 }
 
 void fillAbiOptions(const BridgeOptions &opts,
@@ -553,30 +567,22 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, detect) {
         throwDecodeError("model output batch must be 1");
         RETURN_THROWS();
     }
-    if (static_cast<int32_t>(out.shape[1]) <= 4) {
-        throwDecodeError("model output channels must be at least 5");
-        RETURN_THROWS();
-    }
     std::string headErr;
     if (!validateHeadBytes(out.shape, out.bytes.size(), headErr)) {
         throwDecodeError(headErr);
         RETURN_THROWS();
     }
 
-    const size_t anchors = static_cast<size_t>(out.shape[2]);
-    const int32_t numClasses = static_cast<int32_t>(out.shape[1]) - 4;
-    if (dopts.classes > 0 && dopts.classes != numClasses) {
-        throwDecodeError("model output class count does not match expected classes");
-        RETURN_THROWS();
-    }
+    const int64_t dimA = out.shape[1];
+    const int64_t dimB = out.shape[2];
 
     const size_t floats = out.bytes.size() / sizeof(float);
     std::vector<float> head(floats);
     std::memcpy(head.data(), out.bytes.data(), out.bytes.size());
 
+    ortv::YoloDecodeOptions yopts = yoloOptions(dopts);
     ortv::DetectionResult det = ortv::decodeYoloHead(
-        head.data(), anchors, numClasses, input.geo, dopts.conf, dopts.iou,
-        dopts.maxDet);
+        head.data(), dimA, dimB, yopts, input.geo);
     RETURN_OBJ(buildDetectionResult(det));
     } catch (...) {
         convertCppException();
@@ -693,25 +699,17 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, decodeHead) {
         throwDecodeError(error);
         RETURN_THROWS();
     }
-    if (static_cast<int32_t>(shape[1]) <= 4) {
-        throwDecodeError("head channels must be at least 5");
-        RETURN_THROWS();
-    }
 
-    const size_t anchors = static_cast<size_t>(shape[2]);
-    const int32_t numClasses = static_cast<int32_t>(shape[1]) - 4;
-    if (dopts.classes > 0 && dopts.classes != numClasses) {
-        throwDecodeError("head class count does not match expected classes");
-        RETURN_THROWS();
-    }
+    const int64_t dimA = shape[1];
+    const int64_t dimB = shape[2];
 
     const size_t floats = ZSTR_LEN(bytes) / sizeof(float);
     std::vector<float> head(floats);
     std::memcpy(head.data(), ZSTR_VAL(bytes), floats * sizeof(float));
 
+    ortv::YoloDecodeOptions yopts = yoloOptions(dopts);
     ortv::DetectionResult det = ortv::decodeYoloHead(
-        head.data(), anchors, numClasses, geo, dopts.conf, dopts.iou,
-        dopts.maxDet);
+        head.data(), dimA, dimB, yopts, geo);
     RETURN_OBJ(buildDetectionResult(det));
     } catch (...) {
         convertCppException();

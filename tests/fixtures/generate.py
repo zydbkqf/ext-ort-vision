@@ -298,6 +298,25 @@ def write_gifs() -> None:
         tmp.unlink()
 
 
+def write_avifs() -> None:
+    # Lossless AVIF round-trips exact RGB/RGBA; avifenc is a maintainer-only
+    # tool, the committed .avif binaries are what the PHPT reads in CI.
+    palette_rows = [bytes([200, 100, 50]) * 2] * 2
+    palette = _png(2, 2, 2, 8, palette_rows)
+    rgba_rows = [
+        bytes([0, 0, 0, 0, 255, 0, 0, 255]),
+        bytes([0, 0, 0, 0, 0, 0, 255, 255]),
+    ]
+    rgba = _png(2, 2, 6, 8, rgba_rows)
+    for name, png in [("palette.avif", palette), ("rgba.avif", rgba)]:
+        tmp = BASE / (name + ".png.tmp")
+        tmp.write_bytes(png)
+        subprocess.run(
+            ["avifenc", "-l", str(tmp), str(BASE / name)], check=True
+        )
+        tmp.unlink()
+
+
 def main() -> None:
     write_jpegs()
     write_exif_jpeg()
@@ -306,6 +325,7 @@ def main() -> None:
     write_resize_sources()
     write_webps()
     write_gifs()
+    write_avifs()
 
 
 if __name__ == "__main__":

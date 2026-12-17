@@ -17,11 +17,11 @@ cflags="$(pkg-config --cflags libjpeg libpng zlib 2>/dev/null || true)"
 libs="$(pkg-config --libs libjpeg libpng zlib 2>/dev/null || true)"
 
 # Zend-free adapters and the preprocessing resampler; no GD/core/bridge sources.
-# webp_decoder.cpp / gif_decoder.cpp are compiled without their HAVE_* defines
-# here, so they link the stubs that report unavailable; the stress harness
-# feeds only JPEG/PNG fixtures.
+# webp_decoder.cpp / gif_decoder.cpp / avif_decoder.cpp are compiled without their
+# HAVE_* defines here, so they link the stubs that report unavailable; the stress
+# harness feeds only JPEG/PNG fixtures.
 sources="src/decoder.cpp src/image_buffer.cpp src/jpeg_decoder.cpp \
-src/png_decoder.cpp src/webp_decoder.cpp src/gif_decoder.cpp \
+src/png_decoder.cpp src/webp_decoder.cpp src/gif_decoder.cpp src/avif_decoder.cpp \
 src/exif_orientation.cpp src/preprocess.cpp"
 
 "$cxx" -std=c++17 -g -O1 -fno-omit-frame-pointer \

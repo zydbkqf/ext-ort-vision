@@ -44,6 +44,8 @@
    <file name="src/gd_adapter.h" role="src"/>
    <file name="src/gif_decoder.cpp" role="src"/>
    <file name="src/gif_decoder.h" role="src"/>
+   <file name="src/avif_decoder.cpp" role="src"/>
+   <file name="src/avif_decoder.h" role="src"/>
    <file name="src/image_buffer.cpp" role="src"/>
    <file name="src/image_buffer.h" role="src"/>
    <file name="src/jpeg_decoder.cpp" role="src"/>
@@ -79,6 +81,8 @@
    <file name="tests/022-webp-alpha.phpt" role="test"/>
    <file name="tests/023-gif-decode.phpt" role="test"/>
    <file name="tests/024-gif-transparency.phpt" role="test"/>
+   <file name="tests/025-avif-decode.phpt" role="test"/>
+   <file name="tests/026-avif-alpha.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -100,10 +104,12 @@
    <file name="tests/fixtures/palette.png" role="test"/>
    <file name="tests/fixtures/palette.gif" role="test"/>
    <file name="tests/fixtures/palette.webp" role="test"/>
+   <file name="tests/fixtures/palette.avif" role="test"/>
    <file name="tests/fixtures/rgb.jpg" role="test"/>
    <file name="tests/fixtures/rgba.png" role="test"/>
    <file name="tests/fixtures/rgba.gif" role="test"/>
    <file name="tests/fixtures/rgba.webp" role="test"/>
+   <file name="tests/fixtures/rgba.avif" role="test"/>
    <file name="tests/fixtures/resize-ramp.png" role="test"/>
    <file name="tests/fixtures/resize-ramp.ref.3x4.bin" role="test"/>
    <file name="tests/fixtures/resize-blocks.png" role="test"/>

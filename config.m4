@@ -146,6 +146,53 @@ if test "$PHP_GIF" != "no"; then
   AC_DEFINE([HAVE_GIF], [1], [Build with GIF decode support])
 fi
 
+dnl --- AVIF (optional, libavif) ------------------------------------------------
+dnl Three states, same model as WebP.  bare -> pkg-config locates libavif (and its
+dnl AV1 decoder); =DIR -> explicit SDK root carrying avif/avif.h and libavif.
+dnl omit -> codec compiled out, a stub reports unavailable; no HAVE_AVIF.
+PHP_ARG_WITH([avif],
+  [whether to build with AVIF decode support],
+  [AS_HELP_STRING([--with-avif[=DIR]],
+    [AVIF decode: DIR = SDK with headers/libs; bare option = search the system package; omit entirely = build without AVIF])],
+  [no], [no])
+
+PHP_AVIF_INCDIR=""
+PHP_AVIF_LIBDIR=""
+if test "$PHP_AVIF" != "no"; then
+  case "$PHP_AVIF" in
+    yes)
+      if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libavif 2>/dev/null; then
+        PHP_AVIF_INCDIR="$(pkg-config --variable=includedir libavif)"
+        PHP_AVIF_LIBDIR="$(pkg-config --variable=libdir libavif)"
+      fi
+      ;;
+    *)
+      PHP_AVIF_ROOT="$PHP_AVIF"
+      if test ! -d "$PHP_AVIF_ROOT"; then
+        AC_MSG_ERROR([AVIF SDK directory does not exist: $PHP_AVIF_ROOT])
+      fi
+      for ortv_cand in "$PHP_AVIF_ROOT/include" "$PHP_AVIF_ROOT"; do
+        if test -f "$ortv_cand/avif/avif.h"; then
+          PHP_AVIF_INCDIR="$ortv_cand"
+          break
+        fi
+      done
+      for ortv_cand_lib in "$PHP_AVIF_ROOT/lib" "$PHP_AVIF_ROOT"; do
+        if ls "$ortv_cand_lib"/libavif.* >/dev/null 2>&1; then
+          PHP_AVIF_LIBDIR="$ortv_cand_lib"
+          break
+        fi
+      done
+      ;;
+  esac
+  if test -z "$PHP_AVIF_INCDIR" || test -z "$PHP_AVIF_LIBDIR"; then
+    AC_MSG_ERROR([libavif development files (avif/avif.h, libavif) not found; pass --with-avif=DIR, a bare --with-avif for pkg-config, or omit --with-avif to build without AVIF])
+  fi
+  PHP_ADD_INCLUDE([$PHP_AVIF_INCDIR])
+  PHP_ADD_LIBRARY_WITH_PATH([avif], [$PHP_AVIF_LIBDIR], [ORT_VISION_SHARED_LIBADD])
+  AC_DEFINE([HAVE_AVIF], [1], [Build with AVIF decode support])
+fi
+
 dnl Let the platform pick its default C++ runtime, like the core extension.
 case $host_os in
   darwin*|freebsd*|openbsd*|netbsd*)
@@ -187,6 +234,6 @@ dnl Export the accumulated shared-module library line so it reaches the link.
 PHP_SUBST([ORT_VISION_SHARED_LIBADD])
 
 PHP_NEW_EXTENSION([ort_vision],
-  [src/vision.cpp src/image_buffer.cpp src/decoder.cpp src/jpeg_decoder.cpp src/png_decoder.cpp src/webp_decoder.cpp src/gif_decoder.cpp src/exif_orientation.cpp src/gd_adapter.cpp src/core_bridge.cpp src/preprocess.cpp src/detection.cpp],
+  [src/vision.cpp src/image_buffer.cpp src/decoder.cpp src/jpeg_decoder.cpp src/png_decoder.cpp src/webp_decoder.cpp src/gif_decoder.cpp src/avif_decoder.cpp src/exif_orientation.cpp src/gd_adapter.cpp src/core_bridge.cpp src/preprocess.cpp src/detection.cpp],
   [$ext_shared],,
   [-std=c++17 -DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])

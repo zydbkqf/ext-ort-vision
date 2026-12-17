@@ -2,7 +2,7 @@
 
 A Zend C++ satellite extension that sits on top of the
 [`onnxruntime`](https://github.com/zydbkqf/ext-onnxruntime) core extension. It
-decodes JPEG/PNG/WebP/GIF images into an owned RGB buffer, applies letterbox resize and
+decodes JPEG/PNG/WebP/GIF/AVIF images into an owned RGB buffer, applies letterbox resize and
 NCHW normalisation, runs inference through the core ABI, and decodes the YOLO
 head with class-aware NMS and inverse letterbox coordinate mapping. It does not
 link against ORT or the core extension directly: the versioned core C ABI is
@@ -30,12 +30,13 @@ instead of failing at load time.
   | zlib | system / libpng dependency | 1.2 | PNG inflate |
   | libwebp *(optional)* | `libwebp` | 1.0 | WebP decode; omitted builds compile the codec out |
   | giflib *(optional)* | none (common-prefix probe) | 5.x / 6.x | GIF decode; omitted builds compile the codec out |
+  | libavif *(optional)* | `libavif` | 1.0 | AVIF decode (with an AV1 decoder such as dav1d); omitted builds compile the codec out |
 
   Install examples:
 
-  - macOS (Homebrew): `brew install jpeg-turbo libpng pkg-config webp giflib`
-  - Debian/Ubuntu: `sudo apt-get install pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev libwebp-dev libgif-dev`
-  - Fedora/RHEL: `sudo dnf install pkg-config libjpeg-turbo-devel libpng-devel zlib-devel libwebp-devel giflib-devel`
+  - macOS (Homebrew): `brew install jpeg-turbo libpng pkg-config webp giflib libavif`
+  - Debian/Ubuntu: `sudo apt-get install pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev libwebp-dev libgif-dev libavif-dev`
+  - Fedora/RHEL: `sudo dnf install pkg-config libjpeg-turbo-devel libpng-devel zlib-devel libwebp-devel giflib-devel libavif-devel`
 
 The GD adapter (`Image::fromGd`) needs the PHP **GD** extension loaded at
 runtime; it is resolved lazily and reports unavailable otherwise. GD is never a
@@ -48,15 +49,15 @@ unavailable.
 
 ```sh
 phpize
-./configure --with-webp --with-gif   # omit either flag to build that codec out
+./configure --with-webp --with-gif --with-avif   # omit any flag to build that codec out
 make -j"$(nproc)"
 ```
 
-`--with-webp[=DIR]` and `--with-gif[=DIR]` follow the same three-state model as
-the core extension: `=DIR` points at a SDK root, a bare option searches the
-system package (giflib has no pkg-config file, so common prefixes are probed
-directly), and omitting it compiles the codec out (a stub reports unavailable
-at runtime). JPEG/PNG remain required.
+`--with-webp[=DIR]`, `--with-gif[=DIR]` and `--with-avif[=DIR]` follow the same
+three-state model as the core extension: `=DIR` points at a SDK root, a bare
+option searches the system package (giflib has no pkg-config file, so common
+prefixes are probed directly), and omitting it compiles the codec out (a stub
+reports unavailable at runtime). JPEG/PNG remain required.
 
 The core public header is taken from the sibling core checkout
 (`../ext-onnxruntime/include`) when it has not been installed into the PHP
@@ -111,20 +112,20 @@ path. The primary entry point remains `Detector::detect`.
 ## Distribution and runtime dependencies
 
 A source-built module links **dynamically** against the system `libjpeg`,
-`libpng16`, `zlib`, and (when built with the matching flag) `libwebp` and
-`libgif`. On a source install those shared libraries must be present at runtime
-alongside the module.
+`libpng16`, `zlib`, and (when built with the matching flag) `libwebp`, `libgif`
+and `libavif`. On a source install those shared libraries must be present at
+runtime alongside the module.
 
 Prebuilt/binary packages must either:
 
 - bundle the required decode libraries into the package and set an appropriate
   rpath / library search path, or
 - declare them as platform runtime dependencies (for example the matching
-  `libjpeg-turbo`, `libpng`, `zlib`, `libwebp` and `libgif` system packages) so
-  the package manager installs them.
+  `libjpeg-turbo`, `libpng`, `zlib`, `libwebp`, `libgif` and `libavif` system
+  packages) so the package manager installs them.
 
 The module itself does not embed or redistribute libjpeg-turbo, libpng, zlib,
-libwebp, giflib, ORT, or any model weights.
+libwebp, giflib, libavif, ORT, or any model weights.
 
 ## What is not packaged
 

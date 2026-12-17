@@ -30,6 +30,7 @@ extern "C" {
 #include "recognition.h"
 #include "db_detection.h"
 #include "warp.h"
+#include "classify.h"
 #include "vision_error.h"
 
 namespace {
@@ -393,6 +394,20 @@ struct OcrRecognizeOptions {
     std::vector<float> mean{0.5f, 0.5f, 0.5f};
     std::vector<float> stdDev{0.5f, 0.5f, 0.5f};
 };
+
+struct OcrClassifierConfig {
+    zval *session = nullptr;
+    std::vector<std::string> labels;
+    int32_t width = 196;
+    int32_t height = 48;
+    bool softmax = true;
+    bool active = false;
+};
+
+std::array<ortv::QuadPoint, 4> rotateQuad180(
+    const std::array<ortv::QuadPoint, 4> &q) {
+    return {{q[2], q[3], q[0], q[1]}};
+}
 
 bool parseCharset(zval *zv, std::vector<std::string> &charset,
                   std::string &error) {
@@ -1107,6 +1122,78 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, decodeDbHead) {
     }
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Ocr, classifyHead) {
+    zend_string *bytes = nullptr;
+    zval *shape_z = nullptr;
+    zval *labels_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(3, 4)
+        Z_PARAM_STR(bytes)
+        Z_PARAM_ARRAY(shape_z)
+        Z_PARAM_ARRAY(labels_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> shape;
+    std::string error;
+    if (!parseShape(shape_z, shape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    int64_t count = 0;
+    if (shape.size() == 1) {
+        count = shape[0];
+    } else if (shape.size() == 2 && shape[0] == 1) {
+        count = shape[1];
+    } else {
+        throwDecodeError("classifier head shape must be [N] or [1, N]");
+        RETURN_THROWS();
+    }
+    if (count <= 0) {
+        throwDecodeError("classifier head axis must be positive");
+        RETURN_THROWS();
+    }
+    if (ZSTR_LEN(bytes) % sizeof(float) != 0) {
+        throwDecodeError("head byte size is not a whole number of float32");
+        RETURN_THROWS();
+    }
+    const size_t floats = ZSTR_LEN(bytes) / sizeof(float);
+    if (floats != static_cast<size_t>(count)) {
+        throwDecodeError("head byte size does not match shape");
+        RETURN_THROWS();
+    }
+
+    std::vector<std::string> labels;
+    if (!parseCharset(labels_z, labels, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    ortv::ClassifyOptions copts;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *soft = zend_hash_str_find(Z_ARRVAL_P(options_z), "softmax",
+                                        sizeof("softmax") - 1);
+        copts.softmax = soft == nullptr ? copts.softmax : zend_is_true(soft);
+    }
+
+    try {
+        std::vector<float> head(floats);
+        std::memcpy(head.data(), ZSTR_VAL(bytes), floats * sizeof(float));
+        ortv::Classification c =
+            ortv::classifyTop(head.data(), count, labels, copts);
+
+        array_init(return_value);
+        add_assoc_long(return_value, "index", c.index);
+        add_assoc_double(return_value, "score", c.score);
+        add_assoc_stringl(return_value, "label", labels[c.index].c_str(),
+                          labels[c.index].size());
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
 PHP_METHOD(OnnxRuntime_Vision_Ocr, detectLines) {
     zval *session_z = nullptr;
     zval *image_z = nullptr;
@@ -1257,6 +1344,37 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
             ZEND_HASH_FOREACH_END();
         }
     }
+
+    OcrClassifierConfig cls;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *clsSession = zend_hash_str_find(
+            Z_ARRVAL_P(options_z), "classifierSession",
+            sizeof("classifierSession") - 1);
+        zval *clsLabels = zend_hash_str_find(
+            Z_ARRVAL_P(options_z), "classifierLabels",
+            sizeof("classifierLabels") - 1);
+        if (clsSession != nullptr && clsLabels != nullptr &&
+            Z_TYPE_P(clsLabels) == IS_ARRAY) {
+            if (!parseCharset(clsLabels, cls.labels, err)) {
+                throwDecodeError(err);
+                RETURN_THROWS();
+            }
+            if (!cls.labels.empty()) {
+                cls.session = clsSession;
+                cls.active = true;
+                cls.width = static_cast<int32_t>(
+                    optLong(options_z, "classifierWidth", cls.width));
+                cls.height = static_cast<int32_t>(
+                    optLong(options_z, "classifierHeight", cls.height));
+                zval *csoft = zend_hash_str_find(
+                    Z_ARRVAL_P(options_z), "classifierSoftmax",
+                    sizeof("classifierSoftmax") - 1);
+                cls.softmax =
+                    csoft == nullptr ? cls.softmax : zend_is_true(csoft);
+            }
+        }
+    }
+
     if (ropts.height <= 0) {
         throwDecodeError("recognition height must be positive");
         RETURN_THROWS();
@@ -1282,6 +1400,46 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
             if (!(boxW > 0.0) || !(boxH > 0.0)) {
                 throwDecodeError("quad has no usable extent");
                 RETURN_THROWS();
+            }
+
+            int32_t rotation = 0;
+            if (cls.active) {
+                ortv::WarpOptions cw;
+                cw.width = cls.width;
+                cw.height = cls.height;
+                cw.normalize.scale = ropts.scale;
+                cw.normalize.mean = ropts.mean;
+                cw.normalize.stdDev = ropts.stdDev;
+                ortv::WarpTensor cwarp =
+                    ortv::warpQuadToTensor(*self->buffer, quad, cw);
+                std::vector<float> chead;
+                std::vector<int64_t> cshape;
+                if (!runSessionHead(cls.session, cwarp.data, cwarp.height,
+                                    cwarp.width, chead, cshape, err)) {
+                    throwDecodeError(err);
+                    RETURN_THROWS();
+                }
+                int64_t n = 0;
+                if (cshape.size() == 1) {
+                    n = cshape[0];
+                } else if (cshape.size() == 2 && cshape[0] == 1) {
+                    n = cshape[1];
+                } else {
+                    throwDecodeError("classifier head shape must be [N] or [1, N]");
+                    RETURN_THROWS();
+                }
+                if (chead.size() != static_cast<size_t>(n)) {
+                    throwDecodeError("classifier head byte size does not match shape");
+                    RETURN_THROWS();
+                }
+                ortv::ClassifyOptions copts;
+                copts.softmax = cls.softmax;
+                ortv::Classification top =
+                    ortv::classifyTop(chead.data(), n, cls.labels, copts);
+                if (top.index == 1) {
+                    rotation = 180;
+                    quad = rotateQuad180(quad);
+                }
             }
 
             int32_t width = ropts.width;
@@ -1349,7 +1507,7 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
             array_init(&line);
             add_assoc_stringl(&line, "text", rec.text.c_str(), rec.text.size());
             add_assoc_double(&line, "score", rec.score);
-            add_assoc_long(&line, "rotation", 0);
+            add_assoc_long(&line, "rotation", rotation);
 
             double x1 = quad[0].x, y1 = quad[0].y, x2 = quad[0].x, y2 = quad[0].y;
             for (const ortv::QuadPoint &p : quad) {
@@ -1525,6 +1683,13 @@ ZEND_ARG_INFO(0, regions)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO(arginfo_ocr_classify, 0)
+ZEND_ARG_INFO(0, bytes)
+ZEND_ARG_INFO(0, shape)
+ZEND_ARG_INFO(0, labels)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
 const zend_function_entry detector_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Detector, detect, arginfo_detector_detect,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
@@ -1566,6 +1731,8 @@ const zend_function_entry ocr_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Ocr, detectLines, arginfo_ocr_detect_lines,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Ocr, recognize, arginfo_ocr_recognize,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_ME(OnnxRuntime_Vision_Ocr, classifyHead, arginfo_ocr_classify,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };

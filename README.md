@@ -131,6 +131,9 @@ so they can be composed without an ORT session:
 - `Ocr::decodeRecognitionHead(bytes, shape, charset, options)` — greedy CTC over
   a `[1,T,C]` or `[T,C]` head; `C = charset.size() + 1`. Options: `blankIndex`
   (0), `softmax` (false).
+- `Ocr::classifyHead(bytes, shape, labels, options)` — argmax top-1 over a
+  `[N]` or `[1,N]` score/logit vector; returns `{index, score, label}`. Options:
+  `softmax` (true).
 
 The session orchestration drives a loaded core session through the same bridge
 as `Detector::detect`:
@@ -143,7 +146,11 @@ as `Detector::detect`:
   `{text, score, rotation, box}` per line. A region carries a `quad` of four
   `{x,y}` points or `x1/y1/x2/y2` bounds. Options: `height` (48), `width` (0 =
   dynamic), `minWidth` (320), `maxWidth` (4096), `blankIndex`, `softmax`,
-  `scale` (1/255), `mean`/`std` (0.5). Model weights are not packaged.
+  `scale` (1/255), `mean`/`std` (0.5). An optional second angle session is
+  enabled with `classifierSession` + `classifierLabels` (`["0","180"]`),
+  `classifierWidth` (196), `classifierHeight` (48), `classifierSoftmax`; index 1
+  rotates the quad 180° and reports `rotation: 180`. Model weights are not
+  packaged.
 
 ## Platforms
 

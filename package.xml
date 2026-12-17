@@ -50,6 +50,8 @@
    <file name="src/db_detection.h" role="src"/>
    <file name="src/warp.cpp" role="src"/>
    <file name="src/warp.h" role="src"/>
+   <file name="src/classify.cpp" role="src"/>
+   <file name="src/classify.h" role="src"/>
    <file name="src/gif_decoder.cpp" role="src"/>
    <file name="src/gif_decoder.h" role="src"/>
    <file name="src/avif_decoder.cpp" role="src"/>
@@ -97,6 +99,7 @@
   <file name="tests/030-ocr-ctc-recognition.phpt" role="test"/>
   <file name="tests/031-ocr-db-detection.phpt" role="test"/>
   <file name="tests/032-ocr-recognize-validation.phpt" role="test"/>
+  <file name="tests/033-ocr-classify-head.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

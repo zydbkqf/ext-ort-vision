@@ -22,6 +22,7 @@
 #include "jpeg_decoder.h"
 #include "preprocess.h"
 #include "warp.h"
+#include "embedding.h"
 
 namespace {
 
@@ -147,6 +148,60 @@ void warpCheck() {
     std::printf("warp identity + degenerate ok\n");
 }
 
+void embeddingCheck() {
+    const std::vector<float> head = {3.0f, 4.0f};
+    ortv::EmbeddingOptions opts;
+    opts.pooling = ortv::EmbeddingPooling::None;
+    opts.normalize = true;
+    std::vector<float> v = ortv::reduceEmbedding(head.data(), {2}, opts);
+    if (v.size() != 2 || std::abs(v[0] - 0.6f) > 1e-6f ||
+        std::abs(v[1] - 0.8f) > 1e-6f) {
+        std::abort();
+    }
+
+    // Mean over two tokens; channels average to [2, 3].
+    const std::vector<float> meanHead = {1.0f, 2.0f, 3.0f, 4.0f};
+    opts.pooling = ortv::EmbeddingPooling::Mean;
+    opts.normalize = false;
+    std::vector<float> m = ortv::reduceEmbedding(meanHead.data(), {1, 2, 2}, opts);
+    if (m.size() != 2 || std::abs(m[0] - 2.0f) > 1e-6f ||
+        std::abs(m[1] - 3.0f) > 1e-6f) {
+        std::abort();
+    }
+
+    // Zero norm, NaN and dimension mismatch must all be rejected.
+    const std::vector<float> zeros = {0.0f, 0.0f};
+    ortv::EmbeddingOptions normOpts;
+    normOpts.normalize = true;
+    bool rejected = false;
+    try {
+        ortv::reduceEmbedding(zeros.data(), {2}, normOpts);
+    } catch (...) {
+        rejected = true;
+    }
+    if (!rejected) std::abort();
+
+    const std::vector<float> nanHead = {std::nanf(""), 2.0f};
+    rejected = false;
+    try {
+        ortv::reduceEmbedding(nanHead.data(), {2}, opts);
+    } catch (...) {
+        rejected = true;
+    }
+    if (!rejected) std::abort();
+
+    ortv::EmbeddingOptions dimOpts;
+    dimOpts.dimensions = 3;
+    rejected = false;
+    try {
+        ortv::reduceEmbedding(head.data(), {2}, dimOpts);
+    } catch (...) {
+        rejected = true;
+    }
+    if (!rejected) std::abort();
+    std::printf("embedding reduce + reject ok\n");
+}
+
 #ifdef ORTV_TEST_JPEG_FAULT
 void jpegFaultCheck() {
     // Failure before create: a zeroed, not-yet-live decompressor must tear down
@@ -189,6 +244,7 @@ int main(int argc, char **argv) {
 #endif
 
     warpCheck();
+    embeddingCheck();
 
     // Resize row-cache stress: solid sources across down/up/non-square targets.
     ortv::ImageBuffer src = makeSolid(37, 29, 120);

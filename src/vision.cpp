@@ -38,6 +38,7 @@ extern "C" {
 #include "blazeface.h"
 #include "movenet.h"
 #include "segmentation.h"
+#include "embedding.h"
 #include "vision_error.h"
 
 namespace {
@@ -1432,6 +1433,82 @@ PHP_METHOD(OnnxRuntime_Vision_Classifier, classify) {
     }
 }
 
+PHP_METHOD(OnnxRuntime_Vision_Embedder, vector) {
+    zend_string *bytes = nullptr;
+    zval *shape_z = nullptr;
+    zval *options_z = nullptr;
+    ZEND_PARSE_PARAMETERS_START(2, 3)
+        Z_PARAM_STR(bytes)
+        Z_PARAM_ARRAY(shape_z)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_OR_NULL(options_z)
+    ZEND_PARSE_PARAMETERS_END();
+
+    std::vector<int64_t> shape;
+    std::string error;
+    if (!parseShape(shape_z, shape, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    size_t floats = 0;
+    if (!floatBufferOk(shape, ZSTR_LEN(bytes), floats, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+
+    ortv::EmbeddingOptions eopts;
+    if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
+        zval *pool = zend_hash_str_find(Z_ARRVAL_P(options_z), "pooling",
+                                        sizeof("pooling") - 1);
+        if (pool != nullptr && Z_TYPE_P(pool) == IS_STRING) {
+            std::string mode(Z_STRVAL_P(pool));
+            if (mode == "none") eopts.pooling = ortv::EmbeddingPooling::None;
+            else if (mode == "mean") eopts.pooling = ortv::EmbeddingPooling::Mean;
+            else if (mode == "cls") eopts.pooling = ortv::EmbeddingPooling::Cls;
+            else {
+                throwDecodeError("pooling must be none, mean or cls");
+                RETURN_THROWS();
+            }
+        }
+        zval *norm = zend_hash_str_find(Z_ARRVAL_P(options_z), "normalize",
+                                        sizeof("normalize") - 1);
+        if (norm != nullptr) eopts.normalize = zend_is_true(norm);
+        eopts.dimensions = static_cast<int32_t>(
+            optLong(options_z, "dimensions", eopts.dimensions));
+        if (eopts.dimensions < 0) {
+            throwDecodeError("dimensions must be non-negative");
+            RETURN_THROWS();
+        }
+        zval *layout = zend_hash_str_find(Z_ARRVAL_P(options_z), "layout",
+                                          sizeof("layout") - 1);
+        if (layout != nullptr && Z_TYPE_P(layout) == IS_STRING) {
+            const char *order = Z_STRVAL_P(layout);
+            if (std::strcmp(order, "nchw") == 0) eopts.nchw = true;
+            else if (std::strcmp(order, "nhwc") == 0) eopts.nchw = false;
+            else {
+                throwDecodeError("layout must be nchw or nhwc");
+                RETURN_THROWS();
+            }
+        }
+    }
+
+    try {
+        std::vector<float> head(floats);
+        std::memcpy(head.data(), ZSTR_VAL(bytes), floats * sizeof(float));
+        std::vector<float> vec = ortv::reduceEmbedding(head.data(), shape, eopts);
+
+        array_init(return_value);
+        add_assoc_long(return_value, "dimensions", static_cast<long>(vec.size()));
+        zval data;
+        array_init(&data);
+        for (float v : vec) add_next_index_double(&data, v);
+        add_assoc_zval(return_value, "data", &data);
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
+}
+
 static void appendQuad(zval &row, const std::array<ortv::QuadPoint, 4> &quad) {
     zval q;
     array_init(&q);
@@ -2375,6 +2452,18 @@ const zend_function_entry classifier_methods[] = {
     PHP_FE_END
 };
 
+ZEND_BEGIN_ARG_INFO(arginfo_embedder_vector, 0)
+ZEND_ARG_INFO(0, bytes)
+ZEND_ARG_INFO(0, shape)
+ZEND_ARG_INFO(0, options)
+ZEND_END_ARG_INFO()
+
+const zend_function_entry embedder_methods[] = {
+    PHP_ME(OnnxRuntime_Vision_Embedder, vector, arginfo_embedder_vector,
+           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
+    PHP_FE_END
+};
+
 ZEND_BEGIN_ARG_INFO(arginfo_document_quad, 0)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
@@ -2539,6 +2628,10 @@ PHP_MINIT_FUNCTION(ort_vision) {
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Classifier", classifier_methods);
+    zend_register_internal_class_with_flags(
+        &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
+
+    INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Embedder", embedder_methods);
     zend_register_internal_class_with_flags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 

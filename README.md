@@ -128,6 +128,16 @@ time.
 `softmax` (true), `topK` (1; clamped to the label table size). This is the
 generic image classifier; the OCR angle classifier stays on `Ocr::classifyHead`.
 
+### Embedding heads
+
+`Embedder::vector(bytes, shape, options)` reduces a raw float32 output to one
+vector, returning `{dimensions, data:[float]}`. Options: `pooling` (`none` /
+`mean` / `cls`, `none`), `normalize` (true; L2), `dimensions` (0 infers the
+length; a mismatch rejects the head), `layout` (`nchw` / `nhwc` for spatial mean
+pooling). `mean` averages token or spatial axes; `cls` keeps the first token
+row. A zero norm under normalization, a non-finite value, or an unsupported
+rank for the pooling mode is rejected.
+
 ### Specialized heads
 
 All entries are static and decode a raw float32 head through an optional letterbox

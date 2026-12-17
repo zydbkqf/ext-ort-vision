@@ -48,24 +48,25 @@ bool duplicates(const Box &candidate, const Box &better, float iouThreshold) {
     return dx * dx + dy * dy < limit * limit;
 }
 
+// 16x16 grid with two anchors per cell (512), then a single 8x8 grid with six
+// anchors per cell (384); fixed-size anchors share the cell centre.
 std::vector<QuadPoint> anchorCenters() {
     std::vector<QuadPoint> centers;
     centers.reserve(kAnchors);
-    const auto append = [&](int32_t grid) {
+    const auto append = [&](int32_t grid, int32_t anchorsPerCell) {
         const float step = static_cast<float>(kInput) / static_cast<float>(grid);
         for (int32_t y = 0; y < grid; ++y) {
             for (int32_t x = 0; x < grid; ++x) {
                 const float cx = (static_cast<float>(x) + 0.5f) * step;
                 const float cy = (static_cast<float>(y) + 0.5f) * step;
-                centers.push_back({cx, cy});
-                centers.push_back({cx, cy});
+                for (int32_t a = 0; a < anchorsPerCell; ++a) {
+                    centers.push_back({cx, cy});
+                }
             }
         }
     };
-    append(16);
-    append(8);
-    append(8);
-    append(8);
+    append(16, 2);
+    append(8, 6);
     return centers;
 }
 

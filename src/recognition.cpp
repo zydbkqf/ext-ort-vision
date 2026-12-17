@@ -37,16 +37,25 @@ Recognition decodeCtc(const float *head, int64_t steps, int64_t classes,
     if (head == nullptr || steps <= 0 || classes <= 0) {
         throw DecodeError("recognition output has an empty time or class axis");
     }
-    if (classes != static_cast<int64_t>(charset.size()) + 1) {
+    const int64_t dictSize = static_cast<int64_t>(charset.size());
+    // PaddleOCR / RapidOCR lay the virtual list out as
+    // [blank, ...charset, " "] (classes = dict + 2); a plain CRNN uses
+    // [blank, ...charset] (classes = dict + 1).  The trailing space class
+    // occupies the last index only under the former layout.
+    const bool trailingSpace = (classes == dictSize + 2);
+    const bool plainLayout = (classes == dictSize + 1);
+    if (!trailingSpace && !plainLayout) {
         throw DecodeError("recognition output has " + std::to_string(classes) +
                           " classes but the charset has " +
-                          std::to_string(charset.size()) + " entries plus one "
-                          "blank");
+                          std::to_string(dictSize) +
+                          " entries; expected charset.size()+1 (one blank) "
+                          "or +2 (blank plus a trailing space)");
     }
     if (opts.blankIndex < 0 || opts.blankIndex >= classes) {
         throw DecodeError("blankIndex is outside the recognition output's "
                           "class range");
     }
+    const int64_t spaceIndex = trailingSpace ? classes - 1 : -1;
 
     std::string text;
     double confidenceSum = 0.0;
@@ -79,8 +88,14 @@ Recognition decodeCtc(const float *head, int64_t steps, int64_t classes,
             continue;
         }
 
+        if (best == spaceIndex) {
+            text += ' ';
+            confidenceSum += probability;
+            ++kept;
+            continue;
+        }
         const int32_t mapped = best > opts.blankIndex ? best - 1 : best;
-        if (mapped < 0 || mapped >= static_cast<int32_t>(charset.size())) {
+        if (mapped < 0 || mapped >= static_cast<int32_t>(dictSize)) {
             throw DecodeError("recognition output class " + std::to_string(best) +
                               " has no charset entry");
         }

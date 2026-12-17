@@ -8,7 +8,7 @@ if (!extension_loaded('ort_vision')) die('skip ort_vision not loaded');
 <?php
 use OnnxRuntime\Vision\Ocr;
 
-// charset "abc": blank=0, a=1, b=2, c=3; C = charset.size()+1 = 4.
+// Plain CRNN layout: blank=0, a=1, b=2, c=3; C = charset.size()+1 = 4.
 // t0 a, t1 a (repeated -> collapsed), t2 blank, t3 b -> "ab".
 $rows = [
     [0.1, 5.0, 0.1, 0.1],
@@ -39,9 +39,26 @@ $bytes2 = pack('f*', ...$flat2);
 $rec2 = Ocr::decodeRecognitionHead($bytes2, [count($rows), 4], $charset);
 echo 'flat text=', $rec2['text'], ' score=', number_format($rec2['score'], 6), "\n";
 
-// Charset/class count mismatch is rejected.
+// PaddleOCR/RapidOCR layout: [blank, ...charset, " "] at index C-1;
+// C = charset.size()+2 = 5.  t0 a, t1 space, t2 b -> "a b".
+$spaceRows = [
+    [0.1, 5.0, 0.1, 0.1, 0.1],
+    [0.1, 0.1, 0.1, 0.1, 5.0],
+    [0.1, 0.1, 5.0, 0.1, 0.1],
+];
+$spaceFlat = [];
+foreach ($spaceRows as $row) {
+    foreach ($row as $v) {
+        $spaceFlat[] = $v;
+    }
+}
+$spaceBytes = pack('f*', ...$spaceFlat);
+$rec3 = Ocr::decodeRecognitionHead($spaceBytes, [1, count($spaceRows), 5], $charset);
+echo 'space text=', $rec3['text'], ' score=', number_format($rec3['score'], 6), "\n";
+
+// Charset/class count matching neither +1 nor +2 is rejected.
 try {
-    Ocr::decodeRecognitionHead($bytes, [1, count($rows), 4], ['a', 'b']);
+    Ocr::decodeRecognitionHead($bytes, [1, count($rows), 5], ['a', 'b']);
     echo 'mismatch=ok';
 } catch (Throwable $e) {
     echo 'mismatch=err';
@@ -50,4 +67,5 @@ try {
 --EXPECT--
 text=ab score=5.000000
 flat text=ab score=5.000000
+space text=a b score=5.000000
 mismatch=err

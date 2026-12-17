@@ -133,8 +133,11 @@ so they can be composed without an ORT session:
   letterbox geometry. Options: `conf` (0.3), `unclipRatio` (1.5), `minSize` (3),
   `maxDet` (300), `imageW/imageH/scale/padX/padY`.
 - `Ocr::decodeRecognitionHead(bytes, shape, charset, options)` — greedy CTC over
-  a `[1,T,C]` or `[T,C]` head; `C = charset.size() + 1`. Options: `blankIndex`
-  (0), `softmax` (false).
+  a `[1,T,C]` or `[T,C]` head. Two layouts are accepted: a plain CRNN
+  `[blank, ...charset]` (`C = charset.size() + 1`) and the PaddleOCR/RapidOCR
+  layout `[blank, ...charset, " "]` (`C = charset.size() + 2`, last index decoded
+  as a space). Options: `blankIndex` (0), `softmax` (false). Charset entries are
+  used verbatim; strip line endings when loading from a dict file.
 - `Ocr::classifyHead(bytes, shape, labels, options)` — argmax top-1 over a
   `[N]` or `[1,N]` score/logit vector; returns `{index, score, label}`. Options:
   `softmax` (true).

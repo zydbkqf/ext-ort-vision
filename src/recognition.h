@@ -30,8 +30,10 @@ struct CtcOptions {
 };
 
 /*
- * Greedy CTC decode.  `steps` is the time axis T, `classes` the class axis C;
- * C must equal charset.size() + 1 (one blank).  Repeats of the same class are
+ * Greedy CTC decode.  `steps` is the time axis T, `classes` the class axis C.
+ * Two layouts are accepted: a plain CRNN [blank, ...charset] (C = charset + 1)
+ * and the PaddleOCR/RapidOCR layout [blank, ...charset, " "] (C = charset + 2),
+ * where the last index is decoded as a space.  Repeats of the same class are
  * collapsed before the blank is removed, so "a a blank a" reads "aa".
  * Throws DecodeError on a non-finite value, an empty axis, a class/charset
  * mismatch, an out-of-range blankIndex, or a class id with no charset entry.

@@ -283,6 +283,17 @@ void faceKeypointMappingCheck() {
         std::abort();
     }
 
+    // Mirrored eye order (left/right swapped) is corrected by handedness, so the
+    // derived eye axis stays left-to-right.
+    std::vector<ortv::FaceNamedPoint> swapped = {
+        {{70.0f, 50.0f}, "left_eye"}, {{30.0f, 50.0f}, "right_eye"},
+        {{50.0f, 70.0f}, "nose"}, {{50.0f, 85.0f}, "mouth"},
+    };
+    auto swappedLm = ortv::faceLandmarksFromKeypoints(swapped);
+    if (!swappedLm || swappedLm->at(0).x != 30.0f || swappedLm->at(1).x != 70.0f) {
+        std::abort();
+    }
+
     // A missing mouth centre cannot form the two corners.
     std::vector<ortv::FaceNamedPoint> noMouth = {
         {{30.0f, 50.0f}, "left_eye"}, {{70.0f, 50.0f}, "right_eye"},

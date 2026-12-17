@@ -116,6 +116,33 @@ YOLOv10 NMS-free / end-to-end heads emit `[1, N, 6]` rows of
 kept as final detections — sorted by score and capped, not suppressed a second
 time.
 
+### OCR
+
+The `Ocr` class mirrors the two-stage PaddleOCR / CRNN split: a DB text-line
+detector and a CTC recognizer. The pure head decoders take raw float32 bytes and
+a shape, so they can be composed without an ORT session:
+
+- `Ocr::decodeDbHead(bytes, shape, options)` — binarize a `[1,1,H,W]` or
+  `[1,H,W]` probability map into ordered quads, mapped back through the
+  letterbox geometry. Options: `conf` (0.3), `unclipRatio` (1.5), `minSize` (3),
+  `maxDet` (300), `imageW/imageH/scale/padX/padY`.
+- `Ocr::decodeRecognitionHead(bytes, shape, charset, options)` — greedy CTC over
+  a `[1,T,C]` or `[T,C]` head; `C = charset.size() + 1`. Options: `blankIndex`
+  (0), `softmax` (false).
+
+The session orchestration drives a loaded core session through the same bridge
+as `Detector::detect`:
+
+- `Ocr::detectLines(session, image, options)` — letterbox to the DB model size,
+  run the session, decode regions. Options: `modelW/modelH` (640), `pad`, plus
+  the DB options above.
+- `Ocr::recognize(session, image, charset, regions, options)` — warp each
+  region's quad into a horizontal strip, run the recognizer, and return
+  `{text, score, rotation, box}` per line. A region carries a `quad` of four
+  `{x,y}` points or `x1/y1/x2/y2` bounds. Options: `height` (48), `width` (0 =
+  dynamic), `minWidth` (320), `maxWidth` (4096), `blankIndex`, `softmax`,
+  `scale` (1/255), `mean`/`std` (0.5). Model weights are not packaged.
+
 ## Platforms
 
 | Platform | Status |

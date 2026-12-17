@@ -140,6 +140,43 @@ FaceLandmarks faceLandmarksFromBox(float x0, float y0, float x1, float y1) {
     }};
 }
 
+std::optional<FaceLandmarks> faceLandmarksFromKeypoints(
+    const std::vector<FaceNamedPoint> &points) {
+    std::optional<QuadPoint> leftEye, rightEye, nose, mouth;
+    for (const FaceNamedPoint &k : points) {
+        if (k.name == "left_eye") leftEye = k.point;
+        else if (k.name == "right_eye") rightEye = k.point;
+        else if (k.name == "nose") nose = k.point;
+        else if (k.name == "mouth") mouth = k.point;
+    }
+    if (!leftEye || !rightEye || !nose || !mouth) return std::nullopt;
+
+    QuadPoint eyeA = *leftEye;
+    QuadPoint eyeB = *rightEye;
+    /* Correct the eye order by handedness: a mirrored eye/nose triangle would
+     * break the similarity solve, so match the template's orientation. */
+    const float cross = (eyeB.x - eyeA.x) * (nose->y - eyeA.y) -
+                        (eyeB.y - eyeA.y) * (nose->x - eyeA.x);
+    if (cross < 0.0f) std::swap(eyeA, eyeB);
+
+    const float dx = eyeB.x - eyeA.x;
+    const float dy = eyeB.y - eyeA.y;
+    const float eyeDistance = std::hypot(dx, dy);
+    if (!(eyeDistance > 1.0f)) return std::nullopt;
+
+    const float ax = dx / eyeDistance;
+    const float ay = dy / eyeDistance;
+    const float halfMouth = eyeDistance * 0.41f;
+
+    FaceLandmarks out;
+    out[0] = eyeA;
+    out[1] = eyeB;
+    out[2] = *nose;
+    out[3] = {mouth->x - ax * halfMouth, mouth->y - ay * halfMouth};
+    out[4] = {mouth->x + ax * halfMouth, mouth->y + ay * halfMouth};
+    return out;
+}
+
 ImageBuffer alignFace(const ImageBuffer &src, const FaceLandmarks &landmarks,
                       int32_t width, int32_t height) {
     if (src.empty()) {

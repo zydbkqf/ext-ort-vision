@@ -38,6 +38,28 @@ try {
     echo 'landmarks=err', "\n";
 }
 
+// A detector row's top-level bounds must be complete.
+try {
+    Face::recognize(0, $image, [['x1' => 0, 'y1' => 0, 'x2' => 10]], []);
+    echo 'bounds=ok';
+} catch (Throwable $e) {
+    echo 'bounds=err', "\n";
+}
+
+// Named keypoints that cannot derive five landmarks, with no box, are rejected.
+try {
+    Face::recognize(0, $image, [[
+        'keypoints' => [
+            ['x' => 30, 'y' => 50, 'name' => 'left_eye'],
+            ['x' => 70, 'y' => 50, 'name' => 'right_eye'],
+            ['x' => 50, 'y' => 70, 'name' => 'nose'],
+        ],
+    ]], []);
+    echo 'keypoints=ok';
+} catch (Throwable $e) {
+    echo 'keypoints=err', "\n";
+}
+
 // An unsupported pooling mode is rejected before any inference.
 try {
     Face::recognize(0, $image, [], ['pooling' => 'spatial']);
@@ -58,5 +80,7 @@ try {
 region=err
 box=err
 landmarks=err
+bounds=err
+keypoints=err
 pooling=err
 dimensions=err

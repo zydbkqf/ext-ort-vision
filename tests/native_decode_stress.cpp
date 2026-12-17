@@ -262,6 +262,43 @@ void faceAlignCheck() {
     std::printf("face align ok\n");
 }
 
+void faceKeypointMappingCheck() {
+    std::vector<ortv::FaceNamedPoint> kps = {
+        {{30.0f, 50.0f}, "left_eye"},
+        {{70.0f, 50.0f}, "right_eye"},
+        {{50.0f, 70.0f}, "nose"},
+        {{50.0f, 85.0f}, "mouth"},
+        {{10.0f, 60.0f}, "left_ear"},
+        {{90.0f, 60.0f}, "right_ear"},
+    };
+    auto derived = ortv::faceLandmarksFromKeypoints(kps);
+    if (!derived) std::abort();
+    const ortv::FaceLandmarks &lm = *derived;
+    if (lm[0].x != 30.0f || lm[1].x != 70.0f || lm[2].x != 50.0f) std::abort();
+    // Eye distance 40, half mouth 16.4 along the horizontal eye axis.
+    if (std::abs(lm[3].x - 33.6f) > 1e-3f || std::abs(lm[3].y - 85.0f) > 1e-3f) {
+        std::abort();
+    }
+    if (std::abs(lm[4].x - 66.4f) > 1e-3f || std::abs(lm[4].y - 85.0f) > 1e-3f) {
+        std::abort();
+    }
+
+    // A missing mouth centre cannot form the two corners.
+    std::vector<ortv::FaceNamedPoint> noMouth = {
+        {{30.0f, 50.0f}, "left_eye"}, {{70.0f, 50.0f}, "right_eye"},
+        {{50.0f, 70.0f}, "nose"},
+    };
+    if (ortv::faceLandmarksFromKeypoints(noMouth)) std::abort();
+
+    // Eyes too close to form a stable triangle.
+    std::vector<ortv::FaceNamedPoint> tiny = {
+        {{30.0f, 50.0f}, "left_eye"}, {{30.4f, 50.0f}, "right_eye"},
+        {{30.0f, 70.0f}, "nose"}, {{30.0f, 85.0f}, "mouth"},
+    };
+    if (ortv::faceLandmarksFromKeypoints(tiny)) std::abort();
+    std::printf("face keypoint mapping ok\n");
+}
+
 #ifdef ORTV_TEST_JPEG_FAULT
 void jpegFaultCheck() {
     // Failure before create: a zeroed, not-yet-live decompressor must tear down
@@ -306,6 +343,7 @@ int main(int argc, char **argv) {
     warpCheck();
     embeddingCheck();
     faceAlignCheck();
+    faceKeypointMappingCheck();
 
     // Resize row-cache stress: solid sources across down/up/non-square targets.
     ortv::ImageBuffer src = makeSolid(37, 29, 120);

@@ -639,6 +639,7 @@ bool parseFaceRegion(zval *region, ortv::FaceLandmarks &landmarks,
     }
     HashTable *ht = Z_ARRVAL_P(region);
 
+    bool haveLandmarks = false;
     zval *lm = zend_hash_str_find(ht, "landmarks", sizeof("landmarks") - 1);
     if (lm != nullptr && Z_TYPE_P(lm) == IS_ARRAY) {
         if (Z_ARRVAL_P(lm)->nNumOfElements != 5) {
@@ -662,41 +663,82 @@ bool parseFaceRegion(zval *region, ortv::FaceLandmarks &landmarks,
                               static_cast<float>(zval_get_double(yv))};
         }
         ZEND_HASH_FOREACH_END();
+        haveLandmarks = true;
+    } else {
+        zval *kp = zend_hash_str_find(ht, "keypoints", sizeof("keypoints") - 1);
+        if (kp != nullptr && Z_TYPE_P(kp) == IS_ARRAY) {
+            std::vector<ortv::FaceNamedPoint> named;
+            zval *kv;
+            ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(kp), kv) {
+                if (Z_TYPE_P(kv) != IS_ARRAY) {
+                    error = "keypoint must be an array";
+                    return false;
+                }
+                HashTable *kt = Z_ARRVAL_P(kv);
+                zval *xv = zend_hash_str_find(kt, "x", 1);
+                zval *yv = zend_hash_str_find(kt, "y", 1);
+                zval *nv = zend_hash_str_find(kt, "name", sizeof("name") - 1);
+                if (xv == nullptr || yv == nullptr || nv == nullptr ||
+                    Z_TYPE_P(nv) != IS_STRING) {
+                    error = "keypoint needs x, y and name";
+                    return false;
+                }
+                named.push_back({{static_cast<float>(zval_get_double(xv)),
+                                  static_cast<float>(zval_get_double(yv))},
+                                 Z_STRVAL_P(nv)});
+            }
+            ZEND_HASH_FOREACH_END();
+            auto derived = ortv::faceLandmarksFromKeypoints(named);
+            if (derived) {
+                landmarks = *derived;
+                haveLandmarks = true;
+            }
+        }
     }
 
     zval *box = zend_hash_str_find(ht, "box", sizeof("box") - 1);
-    if (box != nullptr && Z_TYPE_P(box) == IS_ARRAY) {
-        HashTable *bt = Z_ARRVAL_P(box);
-        auto find = [&](const char *k) -> zval * {
-            return zend_hash_str_find(bt, k, std::strlen(k));
-        };
-        zval *x0 = find("x0"), *y0 = find("y0");
-        zval *x1 = find("x1"), *y1 = find("y1");
-        zval *x = find("x"), *y = find("y");
-        zval *w = find("width"), *h = find("height");
-        if (x0 != nullptr && y0 != nullptr && x1 != nullptr && y1 != nullptr) {
-            boxX0 = static_cast<float>(zval_get_double(x0));
-            boxY0 = static_cast<float>(zval_get_double(y0));
-            boxX1 = static_cast<float>(zval_get_double(x1));
-            boxY1 = static_cast<float>(zval_get_double(y1));
-        } else if (x != nullptr && y != nullptr && w != nullptr && h != nullptr) {
-            const float bx = static_cast<float>(zval_get_double(x));
-            const float by = static_cast<float>(zval_get_double(y));
-            boxX0 = bx;
-            boxY0 = by;
-            boxX1 = bx + static_cast<float>(zval_get_double(w));
-            boxY1 = by + static_cast<float>(zval_get_double(h));
-        } else {
-            error = "box needs x0/y0/x1/y1 or x/y/width/height";
+    HashTable *bt = (box != nullptr && Z_TYPE_P(box) == IS_ARRAY)
+                        ? Z_ARRVAL_P(box)
+                        : ht;
+    auto find = [&](HashTable *t, const char *k) -> zval * {
+        return zend_hash_str_find(t, k, std::strlen(k));
+    };
+    zval *x0 = find(bt, "x0"), *y0 = find(bt, "y0");
+    zval *x1 = find(bt, "x1"), *y1 = find(bt, "y1");
+    zval *x2 = find(bt, "x2"), *y2 = find(bt, "y2");
+    zval *x = find(bt, "x"), *y = find(bt, "y");
+    zval *w = find(bt, "width"), *h = find(bt, "height");
+
+    bool boxOk = false;
+    if (x0 != nullptr && y0 != nullptr && x1 != nullptr && y1 != nullptr) {
+        boxX0 = static_cast<float>(zval_get_double(x0));
+        boxY0 = static_cast<float>(zval_get_double(y0));
+        boxX1 = static_cast<float>(zval_get_double(x1));
+        boxY1 = static_cast<float>(zval_get_double(y1));
+        boxOk = true;
+    } else if (x1 != nullptr && y1 != nullptr && x2 != nullptr && y2 != nullptr) {
+        boxX0 = static_cast<float>(zval_get_double(x1));
+        boxY0 = static_cast<float>(zval_get_double(y1));
+        boxX1 = static_cast<float>(zval_get_double(x2));
+        boxY1 = static_cast<float>(zval_get_double(y2));
+        boxOk = true;
+    } else if (x != nullptr && y != nullptr && w != nullptr && h != nullptr) {
+        const float bx = static_cast<float>(zval_get_double(x));
+        const float by = static_cast<float>(zval_get_double(y));
+        boxX0 = bx;
+        boxY0 = by;
+        boxX1 = bx + static_cast<float>(zval_get_double(w));
+        boxY1 = by + static_cast<float>(zval_get_double(h));
+        boxOk = true;
+    }
+    hasBox = boxOk;
+
+    if (!haveLandmarks) {
+        if (!boxOk) {
+            error = "face needs five landmarks, named keypoints or a box";
             return false;
         }
-        hasBox = true;
-        if (lm == nullptr || Z_TYPE_P(lm) != IS_ARRAY) {
-            landmarks = ortv::faceLandmarksFromBox(boxX0, boxY0, boxX1, boxY1);
-        }
-    } else if (lm == nullptr || Z_TYPE_P(lm) != IS_ARRAY) {
-        error = "face needs five landmarks or a box";
-        return false;
+        landmarks = ortv::faceLandmarksFromBox(boxX0, boxY0, boxX1, boxY1);
     }
 
     zval *sv = zend_hash_str_find(ht, "score", sizeof("score") - 1);

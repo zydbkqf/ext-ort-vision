@@ -142,16 +142,20 @@ rank for the pooling mode is rejected.
 
 `Face::recognize(session, image, faces, options)` produces one ArcFace-style
 embedding per face. Each entry carries either `landmarks` — five points ordered
-left eye, right eye, nose, left mouth corner, right mouth corner — or a `box`
-(`x0/y0/x1/y1` or `x/y/width/height`). The five landmarks are mapped onto the
-112×112 template by a least-squares similarity and inverse-warped to the model
-input; a box-only region falls back to canonical proportions and cannot undo
-in-plane rotation. The aligned crop runs the session, then its head is pooled
-through the embedding options. Options: `width`/`height` (112), `scale`
-(1/255), `mean`/`std` (0.5×3), and the embedding `pooling`/`normalize`/
-`dimensions`/`layout`. Each returned row carries `{dimensions, data}`, plus
-the echoed `score` and `box` when present. Note the BlazeFace `detect` output
-carries six landmarks; pass its box here until a five-point detector is wired.
+left eye, right eye, nose, left mouth corner, right mouth corner — or named
+`keypoints`, or a `box` (`x0/y0/x1/y1`, `x1/y1/x2/y2`, or `x/y/width/height`).
+The five landmarks are mapped onto the 112×112 template by a least-squares
+similarity and inverse-warped to the model input; a box-only region falls back
+to canonical proportions and cannot undo in-plane rotation. Named BlazeFace
+keypoints derive the five points: the eye order is corrected by handedness, and
+the mouth centre is split into two corners along the eye axis (half width 0.41
+of the eye distance); ear points are dropped. When the expected points are
+missing or the eyes are too close, the derivation falls back to the box. The
+aligned crop runs the session, then its head is pooled through the embedding
+options. Options: `width`/`height` (112), `scale` (1/255), `mean`/`std`
+(0.5×3), and the embedding `pooling`/`normalize`/`dimensions`/`layout`. Each
+returned row carries `{dimensions, data}`, plus the echoed `score` and `box`
+when present. A `Face::detect` row can be handed over directly.
 
 ### Specialized heads
 

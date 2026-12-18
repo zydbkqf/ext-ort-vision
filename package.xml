@@ -151,6 +151,8 @@
   <file name="tests/067-document-mask-scale.phpt" role="test"/>
   <file name="tests/068-gif-offset.phpt" role="test"/>
   <file name="tests/069-gif-oversize.phpt" role="test"/>
+  <file name="tests/070-gif-interlace.phpt" role="test"/>
+  <file name="tests/071-gif-transparent-index.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -165,6 +167,7 @@
    <file name="tests/fixtures/gen_face_detect_contract.py" role="test"/>
    <file name="tests/fixtures/gen_face_detect_surgery.py" role="test"/>
    <file name="tests/fixtures/gen_head_contracts.py" role="test"/>
+   <file name="tests/fixtures/gen_gif_fixtures.py" role="test"/>
    <file name="tests/fixtures/gen_resize_refs.py" role="test"/>
    <file name="tests/fixtures/gray.jpg" role="test"/>
    <file name="tests/fixtures/gray.png" role="test"/>
@@ -177,6 +180,9 @@
    <file name="tests/fixtures/palette.gif" role="test"/>
    <file name="tests/fixtures/palette-offset.gif" role="test"/>
    <file name="tests/fixtures/oversized.gif" role="test"/>
+   <file name="tests/fixtures/interlace-band.gif" role="test"/>
+   <file name="tests/fixtures/transparent.gif" role="test"/>
+   <file name="tests/fixtures/transparent-kept.gif" role="test"/>
    <file name="tests/fixtures/palette.webp" role="test"/>
    <file name="tests/fixtures/palette.avif" role="test"/>
    <file name="tests/fixtures/embed_mean.onnx" role="test"/>

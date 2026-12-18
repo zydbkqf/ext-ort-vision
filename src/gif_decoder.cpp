@@ -53,23 +53,41 @@ struct GifGuard {
     GifGuard &operator=(const GifGuard &) = delete;
 };
 
-/* Consume the remaining blocks of an extension record.  Returns the first
- * data block's transparent color index for a graphics control extension, or
- * NO_TRANSPARENT_COLOR for anything else. */
-int skipExtension(GifFileType *gif, int extCode) {
-    int transparent = NO_TRANSPARENT_COLOR;
+/* Consume an extension record.  A graphics control extension updates the
+ * transparent index (block[4], when packed bit 0 is set); any other extension
+ * leaves the previous GCE transparency state untouched, because it still applies
+ * to the upcoming frame. */
+void consumeExtension(GifFileType *gif, int &transparent) {
+    int extCode = 0;
     GifByteType *block = nullptr;
     if (DGifGetExtension(gif, &extCode, &block) != GIF_OK) {
-        return transparent;
+        return;
     }
     if (extCode == GRAPHICS_EXT_FUNC_CODE && block != nullptr &&
-        block[0] != 0 && (block[0] & 0x01) != 0) {
-        transparent = block[3];
+        block[0] == 4) {
+        transparent = (block[1] & 0x01) != 0 ? block[4]
+                                            : NO_TRANSPARENT_COLOR;
     }
     while (DGifGetExtensionNext(gif, &block) == GIF_OK && block != nullptr) {
         /* consume remaining sub-blocks */
     }
-    return transparent;
+}
+
+/* Map an encoded (pass-order) row index to the real frame row for an
+ * interlaced GIF; identity for sequential frames. */
+int interlacedRow(int encodedRow, int height) {
+    static const int offset[4] = {0, 4, 2, 1};
+    static const int jump[4] = {8, 8, 4, 2};
+    int row = 0;
+    for (int p = 0; p < 4; ++p) {
+        for (int r = offset[p]; r < height; r += jump[p]) {
+            if (row == encodedRow) {
+                return r;
+            }
+            ++row;
+        }
+    }
+    return encodedRow;
 }
 
 }  // namespace
@@ -119,7 +137,7 @@ void decodeGif(const uint8_t *bytes, size_t length,
             break;
         }
         if (record == EXTENSION_RECORD_TYPE) {
-            transparent = skipExtension(gif, 0);
+            consumeExtension(gif, transparent);
             continue;
         }
         if (record != IMAGE_DESC_RECORD_TYPE) {
@@ -139,12 +157,18 @@ void decodeGif(const uint8_t *bytes, size_t length,
             throw DecodeError("GIF: no colormap");
         }
 
+        std::vector<int> realRow(static_cast<size_t>(frame.Height));
+        for (int32_t i = 0; i < frame.Height; ++i) {
+            realRow[static_cast<size_t>(i)] =
+                frame.Interlace ? interlacedRow(i, frame.Height) : i;
+        }
+
         std::vector<GifPixelType> row(static_cast<size_t>(frame.Width));
         for (int32_t fy = 0; fy < frame.Height; ++fy) {
             if (DGifGetLine(gif, row.data(), frame.Width) != GIF_OK) {
                 throw DecodeError("GIF: pixel decode failed");
             }
-            const int32_t dy = frame.Top + fy;
+            const int32_t dy = frame.Top + realRow[static_cast<size_t>(fy)];
             if (dy < 0 || dy >= canvasH) {
                 continue;
             }

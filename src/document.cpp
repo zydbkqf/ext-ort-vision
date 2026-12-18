@@ -210,6 +210,11 @@ std::optional<DocumentResult> detectDocumentMask(
     }
 
     const size_t total = static_cast<size_t>(width) * static_cast<size_t>(height);
+    for (size_t i = 0; i < total; ++i) {
+        if (!std::isfinite(head[i])) {
+            throw DecodeError("document mask: output carries a non-finite pixel");
+        }
+    }
     std::vector<float> selected(total);
     std::copy(head, head + total, selected.begin());
 

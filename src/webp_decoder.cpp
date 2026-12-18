@@ -64,6 +64,17 @@ void decodeWebp(const uint8_t *bytes, size_t length,
         throw DecodeError("WebP: no usable frame header");
     }
 
+    /* The simple decode API handles a single still image; animated WebP needs
+     * the demuxer, so reject it explicitly instead of decoding an undefined
+     * still frame.  GIF/AVIF first-frame paths live in their own decoders. */
+    WebPBitstreamFeatures features;
+    if (WebPGetFeatures(bytes, length, &features) != VP8_STATUS_OK) {
+        throw DecodeError("WebP: bitstream rejected");
+    }
+    if (features.has_animation) {
+        throw DecodeError("animated WebP is not supported; decode a static WebP image");
+    }
+
     out.allocate(width, height, limits, "WebP");
 
     const size_t pixels = static_cast<size_t>(width) * static_cast<size_t>(height);

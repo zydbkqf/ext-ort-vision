@@ -27,8 +27,10 @@ constexpr const char *GD_ACCESSOR_SYMBOL = "php_gd_libgdimageptr_from_zval_p";
 
 typedef gdImageStruct *(*gd_accessor_fn)(zval *);
 
-gd_accessor_fn g_accessor = nullptr;
-bool g_resolved = false;
+/* Per-thread accessor cache, matching the core bridge: under ZTS each thread
+ * resolves its own copy; under NTS thread_local adds no overhead. */
+thread_local gd_accessor_fn g_accessor = nullptr;
+thread_local bool g_resolved = false;
 
 /* Resolve the GD accessor lazily, the same three-tier search the core bridge
  * uses: loaded module registry handle first, then the global symbol scope.
@@ -80,7 +82,7 @@ bool gdAdapterAvailable() {
 void decodeFromGd(zval *gdObject, const DecodeLimits &limits, ImageBuffer &out) {
     gd_accessor_fn accessor = resolveAccessor();
     if (accessor == nullptr) {
-        throw DecodeError("GD adapter unavailable: GD extension is not loaded");
+        throw DecodeError("GD adapter unavailable: GD extension is not loaded, or its internal image accessor is not exported in this build");
     }
     if (Z_TYPE_P(gdObject) != IS_OBJECT) {
         throw DecodeError("value is not a GD image");
@@ -100,11 +102,19 @@ void decodeFromGd(zval *gdObject, const DecodeLimits &limits, ImageBuffer &out) 
     int32_t h = im->sy;
     out.allocate(w, h, limits, "GD image");
 
+    const bool palette = !im->trueColor;
+    if (palette && im->pixels == nullptr) {
+        throw DecodeError("GD palette image has no pixel buffer");
+    }
+    if (!palette && im->tpixels == nullptr) {
+        throw DecodeError("GD truecolor image has no pixel buffer");
+    }
+
     for (int32_t y = 0; y < h; ++y) {
         for (int32_t x = 0; x < w; ++x) {
             int r = 0, g = 0, b = 0, a7 = 0;
 
-            if (im->trueColor) {
+            if (!palette) {
                 int cpx = im->tpixels[y][x];
                 a7 = gdTrueColorGetAlpha(cpx);
                 r = gdTrueColorGetRed(cpx);
@@ -112,7 +122,7 @@ void decodeFromGd(zval *gdObject, const DecodeLimits &limits, ImageBuffer &out) 
                 b = gdTrueColorGetBlue(cpx);
             } else {
                 int idx = im->pixels[y][x];
-                if (idx < 0 || idx >= im->colorsTotal) {
+                if (idx < 0 || idx >= im->colorsTotal || idx >= 256) {
                     throw DecodeError("GD palette index out of range");
                 }
                 r = im->red[idx];

@@ -140,14 +140,14 @@ zend_object *imageCloneObject(zend_object *object) {
     if (source->buffer != nullptr) {
         try {
             const ortv::ImageBuffer &src = *source->buffer;
-            auto *copy = new ortv::ImageBuffer();
+            auto copy = std::make_unique<ortv::ImageBuffer>();
             copy->width = src.width;
             copy->height = src.height;
             copy->channels = src.channels;
             copy->rowStride = src.rowStride;
             copy->data.reset(new uint8_t[src.byteSize()]);
             std::memcpy(copy->data.get(), src.data.get(), src.byteSize());
-            target->buffer = copy;
+            target->buffer = copy.release();
         } catch (...) {
             delete target->buffer;
             target->buffer = nullptr;
@@ -538,6 +538,18 @@ bool parseDetectorOptions(zval *zv, DetectorOptions &opts, std::string &error) {
         error = "pad must be in 0..255";
         return false;
     }
+    if (!std::isfinite(opts.conf) || opts.conf < 0.0f || opts.conf > 1.0f) {
+        error = "conf must be a finite value in [0, 1]";
+        return false;
+    }
+    if (!std::isfinite(opts.iou) || opts.iou < 0.0f || opts.iou > 1.0f) {
+        error = "iou must be a finite value in [0, 1]";
+        return false;
+    }
+    if (opts.maxDet <= 0 || opts.maxDet > 100000) {
+        error = "maxDet must be in [1, 100000]";
+        return false;
+    }
     return true;
 }
 
@@ -564,6 +576,19 @@ double optDouble(zval *opts, const char *key, double def) {
     if (opts == nullptr || Z_TYPE_P(opts) != IS_ARRAY) return def;
     zval *v = zend_hash_str_find(Z_ARRVAL_P(opts), key, std::strlen(key));
     return v == nullptr ? def : zval_get_double(v);
+}
+
+/* Score/IoU thresholds must be finite and in [0, 1]; a NaN threshold would
+ * make every anchor a candidate and degrade NMS to O(n²). */
+static bool optFiniteScore(zval *opts, const char *key, double def, float &out,
+                           const char *label, std::string &error) {
+    double v = optDouble(opts, key, def);
+    if (!std::isfinite(v) || v < 0.0 || v > 1.0) {
+        error = std::string(label) + " must be a finite value in [0, 1]";
+        return false;
+    }
+    out = static_cast<float>(v);
+    return true;
 }
 
 bool floatBufferOk(const std::vector<int64_t> &shape, size_t byteLen,
@@ -613,13 +638,20 @@ bool shapeElementCount(const std::vector<int64_t> &shape, size_t &elements,
     return true;
 }
 
+/* Letterbox scale override must be finite and positive; otherwise fall back to
+ * the default so inverse mapping never divides by zero or NaN. */
+static double optScale(zval *opts, double def) {
+    double v = optDouble(opts, "scale", def);
+    return (!std::isfinite(v) || v <= 0.0) ? def : v;
+}
+
 ortv::LetterboxGeo geoFromOptions(zval *options, int32_t modelW, int32_t modelH) {
     ortv::LetterboxGeo geo;
     geo.srcW = static_cast<int32_t>(optLong(options, "imageW", modelW));
     geo.srcH = static_cast<int32_t>(optLong(options, "imageH", modelH));
     geo.dstW = modelW;
     geo.dstH = modelH;
-    geo.scale = static_cast<float>(optDouble(options, "scale", 1.0));
+    geo.scale = static_cast<float>(optScale(options, 1.0));
     geo.padX = static_cast<int32_t>(optLong(options, "padX", 0));
     geo.padY = static_cast<int32_t>(optLong(options, "padY", 0));
     return geo;
@@ -1379,7 +1411,7 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, decodeHead) {
     geo.srcH = static_cast<int32_t>(optLong(options_z, "imageH", dopts.modelH));
     geo.dstW = dopts.modelW;
     geo.dstH = dopts.modelH;
-    geo.scale = static_cast<float>(optDouble(options_z, "scale", 1.0));
+    geo.scale = static_cast<float>(optScale(options_z, 1.0));
     geo.padX = static_cast<int32_t>(optLong(options_z, "padX", 0));
     geo.padY = static_cast<int32_t>(optLong(options_z, "padY", 0));
 
@@ -1531,10 +1563,17 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, decodeDbHead) {
     }
 
     ortv::DbDetectionOptions db;
-    db.scoreThreshold = static_cast<float>(optDouble(options_z, "conf",
-                                                    db.scoreThreshold));
-    db.unclipRatio = static_cast<float>(optDouble(options_z, "unclipRatio",
-                                                  db.unclipRatio));
+    if (!optFiniteScore(options_z, "conf", db.scoreThreshold,
+                        db.scoreThreshold, "conf", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
+    double unclip = optDouble(options_z, "unclipRatio", db.unclipRatio);
+    if (!std::isfinite(unclip) || unclip <= 0.0) {
+        throwDecodeError("unclipRatio must be a finite positive value");
+        RETURN_THROWS();
+    }
+    db.unclipRatio = static_cast<float>(unclip);
     db.minSize = static_cast<int32_t>(optLong(options_z, "minSize", db.minSize));
     db.maxDetections =
         static_cast<int32_t>(optLong(options_z, "maxDet", db.maxDetections));
@@ -1544,7 +1583,7 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, decodeDbHead) {
     geo.srcH = static_cast<int32_t>(optLong(options_z, "imageH", height));
     geo.dstW = static_cast<int32_t>(width);
     geo.dstH = static_cast<int32_t>(height);
-    geo.scale = static_cast<float>(optDouble(options_z, "scale", 1.0));
+    geo.scale = static_cast<float>(optScale(options_z, 1.0));
     geo.padX = static_cast<int32_t>(optLong(options_z, "padX", 0));
     geo.padY = static_cast<int32_t>(optLong(options_z, "padY", 0));
 
@@ -2276,7 +2315,11 @@ PHP_METHOD(OnnxRuntime_Vision_Document, detectQuad) {
 
     ortv::DocumentQuadOptions qopts;
     qopts.normalized = optLong(options_z, "normalized", 1) != 0;
-    qopts.score = static_cast<float>(optDouble(options_z, "score", qopts.score));
+    if (!optFiniteScore(options_z, "score", qopts.score, qopts.score,
+                        "score", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 128));
     const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 128));
     ortv::LetterboxGeo geo = geoFromOptions(options_z, modelW, modelH);
@@ -2325,7 +2368,11 @@ PHP_METHOD(OnnxRuntime_Vision_Document, detectMask) {
     }
 
     ortv::DocumentMaskOptions mopts;
-    mopts.threshold = static_cast<float>(optDouble(options_z, "threshold", mopts.threshold));
+    if (!optFiniteScore(options_z, "threshold", mopts.threshold,
+                        mopts.threshold, "threshold", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     mopts.minSize = static_cast<int32_t>(optLong(options_z, "minSize", mopts.minSize));
     if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
         zval *act = zend_hash_str_find(Z_ARRVAL_P(options_z), "activation",
@@ -2389,8 +2436,13 @@ PHP_METHOD(OnnxRuntime_Vision_Document, detectQuadSession) {
     }
 
     ortv::DocumentQuadOptions qopts;
+    std::string error;
     qopts.normalized = optLong(options_z, "normalized", 1) != 0;
-    qopts.score = static_cast<float>(optDouble(options_z, "score", qopts.score));
+    if (!optFiniteScore(options_z, "score", qopts.score, qopts.score,
+                        "score", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
 
     try {
         ortv::ModelInput input =
@@ -2444,7 +2496,12 @@ PHP_METHOD(OnnxRuntime_Vision_Document, detectMaskSession) {
     }
 
     ortv::DocumentMaskOptions mopts;
-    mopts.threshold = static_cast<float>(optDouble(options_z, "threshold", mopts.threshold));
+    std::string error;
+    if (!optFiniteScore(options_z, "threshold", mopts.threshold,
+                        mopts.threshold, "threshold", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     mopts.minSize = static_cast<int32_t>(optLong(options_z, "minSize", mopts.minSize));
 
     ortv::WarpNormalize norm;
@@ -2569,10 +2626,13 @@ PHP_METHOD(OnnxRuntime_Vision_Face, detect) {
     }
 
     ortv::BlazeFaceOptions bopts;
-    bopts.scoreThreshold =
-        static_cast<float>(optDouble(options_z, "scoreThreshold", bopts.scoreThreshold));
-    bopts.iouThreshold =
-        static_cast<float>(optDouble(options_z, "iouThreshold", bopts.iouThreshold));
+    if (!optFiniteScore(options_z, "scoreThreshold", bopts.scoreThreshold,
+                        bopts.scoreThreshold, "scoreThreshold", error) ||
+        !optFiniteScore(options_z, "iouThreshold", bopts.iouThreshold,
+                        bopts.iouThreshold, "iouThreshold", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     bopts.maxDetections =
         static_cast<int32_t>(optLong(options_z, "maxDetections", bopts.maxDetections));
     ortv::LetterboxGeo geo = geoFromOptions(options_z, 128, 128);
@@ -2621,10 +2681,14 @@ PHP_METHOD(OnnxRuntime_Vision_Face, detectFaces) {
     }
 
     ortv::BlazeFaceOptions bopts;
-    bopts.scoreThreshold =
-        static_cast<float>(optDouble(options_z, "scoreThreshold", bopts.scoreThreshold));
-    bopts.iouThreshold =
-        static_cast<float>(optDouble(options_z, "iouThreshold", bopts.iouThreshold));
+    std::string error;
+    if (!optFiniteScore(options_z, "scoreThreshold", bopts.scoreThreshold,
+                        bopts.scoreThreshold, "scoreThreshold", error) ||
+        !optFiniteScore(options_z, "iouThreshold", bopts.iouThreshold,
+                        bopts.iouThreshold, "iouThreshold", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     bopts.maxDetections =
         static_cast<int32_t>(optLong(options_z, "maxDetections", bopts.maxDetections));
 
@@ -2862,10 +2926,13 @@ PHP_METHOD(OnnxRuntime_Vision_Pose, detect) {
 
     ortv::MoveNetOptions popts;
     popts.normalized = optLong(options_z, "normalized", 1) != 0;
-    popts.keypointThreshold = static_cast<float>(
-        optDouble(options_z, "keypointThreshold", popts.keypointThreshold));
-    popts.personThreshold = static_cast<float>(
-        optDouble(options_z, "personThreshold", popts.personThreshold));
+    if (!optFiniteScore(options_z, "keypointThreshold", popts.keypointThreshold,
+                        popts.keypointThreshold, "keypointThreshold", error) ||
+        !optFiniteScore(options_z, "personThreshold", popts.personThreshold,
+                        popts.personThreshold, "personThreshold", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 192));
     const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 192));
     ortv::LetterboxGeo geo = geoFromOptions(options_z, modelW, modelH);
@@ -2922,11 +2989,15 @@ PHP_METHOD(OnnxRuntime_Vision_Pose, detectSession) {
     }
 
     ortv::MoveNetOptions popts;
+    std::string error;
     popts.normalized = optLong(options_z, "normalized", 1) != 0;
-    popts.keypointThreshold = static_cast<float>(
-        optDouble(options_z, "keypointThreshold", popts.keypointThreshold));
-    popts.personThreshold = static_cast<float>(
-        optDouble(options_z, "personThreshold", popts.personThreshold));
+    if (!optFiniteScore(options_z, "keypointThreshold", popts.keypointThreshold,
+                        popts.keypointThreshold, "keypointThreshold", error) ||
+        !optFiniteScore(options_z, "personThreshold", popts.personThreshold,
+                        popts.personThreshold, "personThreshold", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 192));
     const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 192));
     if (modelW <= 0 || modelH <= 0) {
@@ -3045,12 +3116,15 @@ PHP_METHOD(OnnxRuntime_Vision_Segmenter, segment) {
     }
 
     ortv::SegmentationOptions sopts;
-    sopts.scoreThreshold =
-        static_cast<float>(optDouble(options_z, "scoreThreshold", sopts.scoreThreshold));
-    sopts.iouThreshold =
-        static_cast<float>(optDouble(options_z, "iouThreshold", sopts.iouThreshold));
-    sopts.maskThreshold =
-        static_cast<float>(optDouble(options_z, "maskThreshold", sopts.maskThreshold));
+    if (!optFiniteScore(options_z, "scoreThreshold", sopts.scoreThreshold,
+                        sopts.scoreThreshold, "scoreThreshold", error) ||
+        !optFiniteScore(options_z, "iouThreshold", sopts.iouThreshold,
+                        sopts.iouThreshold, "iouThreshold", error) ||
+        !optFiniteScore(options_z, "maskThreshold", sopts.maskThreshold,
+                        sopts.maskThreshold, "maskThreshold", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     sopts.maxDetections =
         static_cast<int32_t>(optLong(options_z, "maxDetections", sopts.maxDetections));
     sopts.maxMaskExtent = optBoundedInt32(options_z, "maxMaskExtent", sopts.maxMaskExtent, 1, 4096);
@@ -3106,12 +3180,16 @@ PHP_METHOD(OnnxRuntime_Vision_Segmenter, segmentSession) {
     }
 
     ortv::SegmentationOptions sopts;
-    sopts.scoreThreshold =
-        static_cast<float>(optDouble(options_z, "scoreThreshold", sopts.scoreThreshold));
-    sopts.iouThreshold =
-        static_cast<float>(optDouble(options_z, "iouThreshold", sopts.iouThreshold));
-    sopts.maskThreshold =
-        static_cast<float>(optDouble(options_z, "maskThreshold", sopts.maskThreshold));
+    std::string error;
+    if (!optFiniteScore(options_z, "scoreThreshold", sopts.scoreThreshold,
+                        sopts.scoreThreshold, "scoreThreshold", error) ||
+        !optFiniteScore(options_z, "iouThreshold", sopts.iouThreshold,
+                        sopts.iouThreshold, "iouThreshold", error) ||
+        !optFiniteScore(options_z, "maskThreshold", sopts.maskThreshold,
+                        sopts.maskThreshold, "maskThreshold", error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     sopts.maxDetections =
         static_cast<int32_t>(optLong(options_z, "maxDetections", sopts.maxDetections));
     sopts.maxMaskExtent = optBoundedInt32(options_z, "maxMaskExtent", sopts.maxMaskExtent, 1, 4096);
@@ -3240,6 +3318,18 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, detectLines) {
         throwDecodeError("pad must be in 0..255");
         RETURN_THROWS();
     }
+    if (!std::isfinite(dopts.conf) || dopts.conf < 0.0f || dopts.conf > 1.0f) {
+        throwDecodeError("conf must be a finite value in [0, 1]");
+        RETURN_THROWS();
+    }
+    if (!std::isfinite(dopts.unclipRatio) || dopts.unclipRatio <= 0.0f) {
+        throwDecodeError("unclipRatio must be a finite positive value");
+        RETURN_THROWS();
+    }
+    if (dopts.maxDet <= 0 || dopts.maxDet > 100000) {
+        throwDecodeError("maxDet must be in [1, 100000]");
+        RETURN_THROWS();
+    }
 
     try {
         ortv::ModelInput input = ortv::letterboxRgb(
@@ -3361,6 +3451,12 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
         }
     }
 
+    if (!std::isfinite(ropts.minScore) || ropts.minScore < 0.0f ||
+        ropts.minScore > 1.0f) {
+        throwDecodeError("minScore must be a finite value in [0, 1]");
+        RETURN_THROWS();
+    }
+
     OcrClassifierConfig cls;
     if (options_z != nullptr && Z_TYPE_P(options_z) == IS_ARRAY) {
         zval *clsSession = zend_hash_str_find(
@@ -3393,6 +3489,12 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
                     optLong(options_z, "classifierMinSize", cls.minSize));
             }
         }
+    }
+
+    if (!std::isfinite(cls.minScore) || cls.minScore < 0.0f ||
+        cls.minScore > 1.0f) {
+        throwDecodeError("classifierMinScore must be a finite value in [0, 1]");
+        RETURN_THROWS();
     }
 
     if (ropts.height <= 0) {
@@ -3996,7 +4098,7 @@ const zend_function_entry image_methods[] = {
     PHP_FE_END
 };
 
-ZEND_BEGIN_ARG_INFO(arginfo_tracker_construct, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_tracker_construct, 0, 0, 0)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
@@ -4012,18 +4114,18 @@ const zend_function_entry tracker_methods[] = {
     PHP_FE_END
 };
 
-ZEND_BEGIN_ARG_INFO(arginfo_detector_detect, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_detector_detect, 0, 0, 2)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_detector_letterbox, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_detector_letterbox, 0, 0, 1)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_detector_decode_head, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_detector_decode_head, 0, 0, 2)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, options)
@@ -4035,26 +4137,26 @@ ZEND_ARG_INFO(0, width)
 ZEND_ARG_INFO(0, height)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_ocr_decode_recognition, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_ocr_decode_recognition, 0, 0, 3)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, charset)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_ocr_decode_db, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_ocr_decode_db, 0, 0, 2)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_ocr_detect_lines, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_ocr_detect_lines, 0, 0, 2)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_ocr_recognize, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_ocr_recognize, 0, 0, 4)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, charset)
@@ -4062,21 +4164,21 @@ ZEND_ARG_INFO(0, regions)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_ocr_classify, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_ocr_classify, 0, 0, 3)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, labels)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_classifier_classify, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_classifier_classify, 0, 0, 3)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, labels)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_classifier_predict, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_classifier_predict, 0, 0, 3)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, labels)
@@ -4091,19 +4193,19 @@ const zend_function_entry classifier_methods[] = {
     PHP_FE_END
 };
 
-ZEND_BEGIN_ARG_INFO(arginfo_embedder_vector, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_embedder_vector, 0, 0, 2)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_embedder_embed, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_embedder_embed, 0, 0, 2)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_embedder_embed_images, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_embedder_embed_images, 0, 0, 2)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, images)
 ZEND_ARG_INFO(0, options)
@@ -4119,31 +4221,31 @@ const zend_function_entry embedder_methods[] = {
     PHP_FE_END
 };
 
-ZEND_BEGIN_ARG_INFO(arginfo_document_quad, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_document_quad, 0, 0, 2)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_document_mask, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_document_mask, 0, 0, 2)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_document_quad_session, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_document_quad_session, 0, 0, 2)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_document_mask_session, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_document_mask_session, 0, 0, 2)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_face_detect, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_face_detect, 0, 0, 4)
 ZEND_ARG_INFO(0, regressors)
 ZEND_ARG_INFO(0, regressorShape)
 ZEND_ARG_INFO(0, classifiers)
@@ -4151,25 +4253,25 @@ ZEND_ARG_INFO(0, classifierShape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_face_detect_faces, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_face_detect_faces, 0, 0, 2)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_pose_detect, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_pose_detect, 0, 0, 2)
 ZEND_ARG_INFO(0, bytes)
 ZEND_ARG_INFO(0, shape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_pose_detect_session, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_pose_detect_session, 0, 0, 2)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_segmenter_segment, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_segmenter_segment, 0, 0, 4)
 ZEND_ARG_INFO(0, predictions)
 ZEND_ARG_INFO(0, predictionShape)
 ZEND_ARG_INFO(0, prototypes)
@@ -4177,7 +4279,7 @@ ZEND_ARG_INFO(0, prototypeShape)
 ZEND_ARG_INFO(0, options)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_segmenter_segment_session, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_segmenter_segment_session, 0, 0, 2)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, options)
@@ -4195,7 +4297,7 @@ const zend_function_entry document_methods[] = {
     PHP_FE_END
 };
 
-ZEND_BEGIN_ARG_INFO(arginfo_face_recognize, 0)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_face_recognize, 0, 0, 3)
 ZEND_ARG_INFO(0, session)
 ZEND_ARG_INFO(0, image)
 ZEND_ARG_INFO(0, faces)

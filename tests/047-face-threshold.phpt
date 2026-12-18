@@ -50,13 +50,11 @@ $bern1 = recognizeFace($session, $dir . 'face_bern1.png');
 $same = thresholdCosine($amy1, $amy2);
 $diff = thresholdCosine($amy1, $bern1);
 
-echo 'same-cosine=', round($same, 3), "\n";
+/* Exact cosine shifts slightly across CPU/backend, so assert the threshold
+ * decision rather than a pinned 3-decimal score. */
 echo 'same-match=', $same >= SFACE_COSINE_THRESHOLD ? 'yes' : 'no', "\n";
-echo 'diff-cosine=', round($diff, 3), "\n";
 echo 'diff-match=', $diff < SFACE_COSINE_THRESHOLD ? 'yes' : 'no', "\n";
 ?>
 --EXPECT--
-same-cosine=0.452
 same-match=yes
-diff-cosine=0.277
 diff-match=yes

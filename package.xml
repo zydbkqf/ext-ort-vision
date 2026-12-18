@@ -33,6 +33,7 @@
    <file name="composer.json" role="doc"/>
    <file name="LICENSE" role="doc"/>
    <file name="NOTICE" role="doc"/>
+   <file name="docs/EXAMPLE-CORE-VS-VISION-YOLO-OCR.md" role="doc"/>
    <file name="src/core_bridge.cpp" role="src"/>
    <file name="src/core_bridge.h" role="src"/>
    <file name="src/dl_sym.h" role="src"/>
@@ -155,6 +156,7 @@
   <file name="tests/071-gif-transparent-index.phpt" role="test"/>
   <file name="tests/072-empty-objects-and-tracker-clone.phpt" role="test"/>
   <file name="tests/073-head-shape-overflow.phpt" role="test"/>
+  <file name="tests/074-option-threshold-validation.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>

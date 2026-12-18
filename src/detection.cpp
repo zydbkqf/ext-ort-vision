@@ -26,10 +26,13 @@ float boxIou(const Detection &a, const Detection &b) {
 
 Detection mapToSource(float mx1, float my1, float mx2, float my2,
                       const LetterboxGeo &geo) {
+    Detection d{};
+    if (!std::isfinite(geo.scale) || geo.scale <= 0.0f) {
+        return d;
+    }
     const float invScale = 1.0f / geo.scale;
     const float maxX = static_cast<float>(geo.srcW);
     const float maxY = static_cast<float>(geo.srcH);
-    Detection d;
     d.x1 = std::clamp((mx1 - geo.padX) * invScale, 0.0f, maxX);
     d.y1 = std::clamp((my1 - geo.padY) * invScale, 0.0f, maxY);
     d.x2 = std::clamp((mx2 - geo.padX) * invScale, 0.0f, maxX);

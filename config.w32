@@ -72,7 +72,7 @@ if (PHP_WEBP != "no") {
 		CHECK_LIB("libwebp_a.lib;libwebp.lib", "ort_vision", PHP_WEBP)) {
 		AC_DEFINE("HAVE_WEBP", 1, "Build with WebP decode support");
 	} else {
-		WARNING("libwebp not enabled; headers and library not found");
+		ERROR("libwebp development files (webp/decode.h, libwebp) not found; omit --with-webp to build without WebP");
 	}
 }
 
@@ -87,7 +87,7 @@ if (PHP_GIF != "no") {
 			"ort_vision", PHP_GIF)) {
 		AC_DEFINE("HAVE_GIF", 1, "Build with GIF decode support");
 	} else {
-		WARNING("giflib not enabled; headers and library not found");
+		ERROR("giflib development files (gif_lib.h, libgif) not found; omit --with-gif to build without GIF");
 	}
 }
 
@@ -102,7 +102,7 @@ if (PHP_AVIF != "no") {
 		CHECK_LIB("aom_a.lib", "ort_vision", PHP_AVIF)) {
 		AC_DEFINE("HAVE_AVIF", 1, "Build with AVIF decode support");
 	} else {
-		WARNING("libavif not enabled; headers and library not found");
+		ERROR("libavif development files (avif/avif.h, libavif) not found; omit --with-avif to build without AVIF");
 	}
 }
 

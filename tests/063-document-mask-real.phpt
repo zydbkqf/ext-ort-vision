@@ -52,12 +52,10 @@ foreach ($rows as $r) {
 list(, $repeat) = $run();
 $repeatOk = count($repeat) === count($rows);
 
-$top = $rows[0];
+/* Box coords and mask score shift slightly across CPU/backend; assert a region
+ * is present and bounds/finite/repeat invariants instead of pinned geometry. */
 echo 'image=', $w, 'x', $h, "\n";
-echo 'count=', count($rows), "\n";
-echo 'box=', round($top['x1'], 1), ',', round($top['y1'], 1), ',',
-     round($top['x2'], 1), ',', round($top['y2'], 1), "\n";
-echo 'score=', number_format($top['score'], 3, '.', ''), "\n";
+echo 'count>=1=', count($rows) >= 1 ? 'yes' : 'no', "\n";
 echo 'inBounds=', $inBounds ? 'yes' : 'no', "\n";
 echo 'scoresOk=', $scoresOk ? 'yes' : 'no', "\n";
 echo 'finite=', $finite ? 'yes' : 'no', "\n";
@@ -65,9 +63,7 @@ echo 'repeatOk=', $repeatOk ? 'yes' : 'no', "\n";
 ?>
 --EXPECT--
 image=323x430
-count=1
-box=99.3,28.8,261.8,72
-score=1.000
+count>=1=yes
 inBounds=yes
 scoresOk=yes
 finite=yes

@@ -20,11 +20,14 @@ constexpr const char *CORE_ENTRY_SYMBOL = "php_ort_get_core_api_v1";
 
 using core_entry_fn = const php_ort_core_api_v1 *(*) (void);
 
-const php_ort_core_api_v1 *g_api = nullptr;
-CoreTier g_tier = CoreTier::Unavailable;
-bool g_valid = false;
-bool g_resolved = false;
-std::string g_invalidReason;
+/* Per-thread resolution cache: under ZTS each worker thread keeps its own copy
+ * instead of sharing mutable bridge state across threads; under NTS thread_local
+ * has no overhead.  A failed lookup is left unresolved so a later call retries. */
+thread_local const php_ort_core_api_v1 *g_api = nullptr;
+thread_local CoreTier g_tier = CoreTier::Unavailable;
+thread_local bool g_valid = false;
+thread_local bool g_resolved = false;
+thread_local std::string g_invalidReason;
 
 /* Tier 1: loaded module registry -> captured dlopen handle.  Tier 2: global
  * symbol lookup.  Tier 3: neither, degrade. */

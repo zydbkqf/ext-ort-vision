@@ -11,10 +11,12 @@ instead of failing at load time.
 
 ## Requirements
 
-- PHP **8.0 – 8.6** (ZTS or NTS); PHP 8.7 and newer are not claimed until their
-  Zend ABI is verified. CI runs the full PHPT suite on 8.6 (Linux and macOS)
-  against the released core ABI baseline; 8.0–8.5 are covered by a build-only
-  compat matrix, and an advisory job tracks core HEAD.
+- PHP **8.0 – 8.6**; PHP 8.7 and newer are not claimed until their
+  Zend ABI is verified. The extension builds against both ZTS and NTS headers;
+  its adapter caches are per-thread (`thread_local`). CI runs the full PHPT suite
+  on NTS 8.6 (Linux and macOS) against the released core ABI baseline; 8.0–8.5
+  are covered by a build-only compat matrix, and an advisory job tracks core
+  HEAD. ZTS is not exercised by the CI matrix.
 - `phpize` / `php-config` from the same PHP installation that will load the
   module.
 - A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux).
@@ -30,7 +32,7 @@ instead of failing at load time.
   | libjpeg-turbo (or a compatible IJG libjpeg) | `libjpeg` | libjpeg-turbo 2.x / IJG 8 | JPEG decode |
   | libpng | `libpng` | 1.6 | PNG decode |
   | zlib | system / libpng dependency | 1.2 | PNG inflate |
-  | libwebp *(optional)* | `libwebp` | 1.0 | WebP decode (first frame only); omitted builds compile the codec out |
+  | libwebp *(optional)* | `libwebp` | 1.0 | static WebP decode (animated WebP rejected); omitted builds compile the codec out |
   | giflib *(optional)* | none (common-prefix probe) | 5.x / 6.x | GIF decode; omitted builds compile the codec out |
   | libavif *(optional)* | `libavif` | 1.0 | AVIF decode (with an AV1 decoder such as dav1d); omitted builds compile the codec out |
 
@@ -54,8 +56,9 @@ method surface and decodes those bytes with the built-in decoders, so the source
 image must be in a supported format (JPEG, PNG, WebP, GIF, AVIF). GMagick is not
 supported (the PECL extension is unmaintained).
 
-Animated containers (animated WebP, GIF, AVIF, APNG) decode their **first
-frame only**; no frame sequence is exposed. There is no multi-frame accessor.
+Animated GIF and AVIF containers decode their **first frame only**; no frame
+sequence is exposed and there is no multi-frame accessor. Animated WebP is
+rejected: the simple WebP decoder handles still images only.
 
 Compiled-out backends expose a probe before decoding: `Image::webpAvailable()`,
 `Image::gifAvailable()`, `Image::avifAvailable()`, `Image::gdAvailable()` and

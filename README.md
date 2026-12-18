@@ -12,15 +12,16 @@ instead of failing at load time.
 ## Requirements
 
 - PHP **8.0 – 8.6** (ZTS or NTS); PHP 8.7 and newer are not claimed until their
-  Zend ABI is verified. The declared range is 8.0–8.6; only 8.6 has been built
-  and run through the PHPT suite locally, and the older 8.0–8.5 builds are
-  covered by the declared range until the CI version matrix is in place.
+  Zend ABI is verified. CI runs the full PHPT suite on 8.6 (Linux and macOS)
+  against the released core ABI baseline; 8.0–8.5 are covered by a build-only
+  compat matrix, and an advisory job tracks core HEAD.
 - `phpize` / `php-config` from the same PHP installation that will load the
   module.
 - A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux).
-- The `onnxruntime` core extension loaded in the same PHP process; the vision
-  module consumes its public ABI header at build time but does not link its
-  binary.
+- The `onnxruntime` core extension **≥ 0.5.17** (ABI v1 C table) loaded in the
+  same PHP process; the vision module consumes its public ABI header at build
+  time but does not link its binary. Older core releases without the C table
+  are rejected by the runtime ABI check.
 - System decode libraries located through `pkg-config`:
 
   | Library | pkg-config | Minimum | Purpose |
@@ -28,7 +29,7 @@ instead of failing at load time.
   | libjpeg-turbo (or a compatible IJG libjpeg) | `libjpeg` | libjpeg-turbo 2.x / IJG 8 | JPEG decode |
   | libpng | `libpng` | 1.6 | PNG decode |
   | zlib | system / libpng dependency | 1.2 | PNG inflate |
-  | libwebp *(optional)* | `libwebp` | 1.0 | WebP decode; `libwebpdemux` for animated WebP; omitted builds compile the codec out |
+  | libwebp *(optional)* | `libwebp` | 1.0 | WebP decode (first frame only); omitted builds compile the codec out |
   | giflib *(optional)* | none (common-prefix probe) | 5.x / 6.x | GIF decode; omitted builds compile the codec out |
   | libavif *(optional)* | `libavif` | 1.0 | AVIF decode (with an AV1 decoder such as dav1d); omitted builds compile the codec out |
 
@@ -52,10 +53,8 @@ method surface and decodes those bytes with the built-in decoders, so the source
 image must be in a supported format (JPEG, PNG, WebP, GIF, AVIF). GMagick is not
 supported (the PECL extension is unmaintained).
 
-`Image::fromBytesFrames` / `Image::fromStreamFrames` return one `Image` per
-frame: animated WebP and GIF emit their full composited frame sequence, while
-static containers fall back to a single frame. GIF restore-to-previous disposal
-is treated as restore-to-background; AVIF animation remains first-frame only.
+Animated containers (animated WebP, GIF, AVIF, APNG) decode their **first
+frame only**; no frame sequence is exposed. There is no multi-frame accessor.
 
 Compiled-out backends expose a probe before decoding: `Image::webpAvailable()`,
 `Image::gifAvailable()`, `Image::avifAvailable()`, `Image::gdAvailable()` and
@@ -79,6 +78,12 @@ The core public header is taken from the sibling core checkout
 (`../ext-onnxruntime/include`) when it has not been installed into the PHP
 include tree. Install the built `modules/ort_vision.so` into the `extension_dir`
 of the matching PHP build and load it after the core extension.
+
+On Windows the php-sdk toolchain uses `config.w32` instead of phpize: run
+`buildconf`, `configure --with-webp --with-gif --with-avif` (omit a flag to
+compile that codec out), then `nmake`. The required libjpeg-turbo, libpng and
+zlib come from the PHP SDK deps; optional codecs take `--with-webp=DIR` and
+friends the same way as the POSIX build.
 
 ## Testing
 
@@ -134,10 +139,12 @@ time.
 generic image classifier; the OCR angle classifier stays on `Ocr::classifyHead`.
 
 `Classifier::predict(session, image, labels, options)` runs the frame through a
-generic classifier session: the frame is stretched to `width`/`height` (default
-224), normalized (`scale` 1/255; empty `mean`/`std` are 0/1, three-entry arrays),
-passed to the session, then ranked through the same `softmax`/`topK` options.
-Returns the same `{index, score, label}` rows as `classify`.
+generic classifier session: the shorter edge is resized to `shortest` (default
+256) keeping the aspect ratio, then center-cropped to `width`/`height` (default
+224); set `shortest` to 0 to stretch directly instead. Normalization follows
+`scale` (1/255; empty `mean`/`std` are 0/1, three-entry arrays), then the result
+is ranked through the same `softmax`/`topK` options. Returns the same
+`{index, score, label}` rows as `classify`.
 
 ### Embedding heads
 
@@ -253,12 +260,14 @@ as `Detector::detect`:
   (0 = keep every line; drop a line whose CTC average confidence is below it).
   An optional second angle session is enabled with `classifierSession` +
   `classifierLabels` (`["0","180"]`), `classifierWidth` (196),
-  `classifierHeight` (48), `classifierSoftmax`, `classifierMinScore` (0 = flip
-  to 180 on argmax 1; otherwise only when that class's score reaches the
-  threshold), `classifierMinSize` (0 = no size guard; skip the angle session
-  for a strip whose smaller source-pixel edge is below it, so tiny fragments
-  are not flipped on an unreadable sliver); index 1 rotates the quad 180° and
-  reports `rotation: 180`.
+  `classifierHeight` (48), `classifierSoftmax`, `classifierMinScore` (default
+  0 = flip to 180 on argmax 1; raise it to flip only when class 1's score
+  reaches the threshold. The 0 default is provisional: no inverted-text
+  positive sample has been scored yet, so a conservative non-zero gate awaits
+  calibration on real 180° lines), `classifierMinSize` (0 = no size guard;
+  skip the angle session for a strip whose smaller source-pixel edge is below
+  it, so tiny fragments are not flipped on an unreadable sliver); index 1
+  rotates the quad 180° and reports `rotation: 180`.
   Model weights are not packaged.
 
 The backlog specialized heads also expose session runners mirroring the byte
@@ -285,9 +294,10 @@ shape as the corresponding raw head:
 | --- | --- |
 | Linux x86_64 / arm64 | Source build supported; system libjpeg/libpng/zlib required |
 | macOS arm64 / x86_64 | Source build supported; Homebrew or system decode libraries |
-| Windows | **Not supported yet.** There is no `config.w32`, no MSVC dependency
-  layout, and no prebuilt Windows package. Windows is omitted from the declared
-  platform families until that exists. |
+| Windows | Source build via `config.w32` under the php-sdk / nmake toolchain
+  (libjpeg-turbo, libpng, zlib required; `--with-webp`, `--with-gif`,
+  `--with-avif` optional). An advisory CI job compiles and links the extension
+  on windows-2025; no prebuilt Windows vision package yet. |
 
 ## Distribution and runtime dependencies
 

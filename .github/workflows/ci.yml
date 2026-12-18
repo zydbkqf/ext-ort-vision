@@ -4,9 +4,12 @@ on:
   push:
   pull_request:
 
+# Core reference used by the baseline gate (ABI v1 released tag).  Bump the
+# pinned refs below when a new core ABI baseline is cut.
+
 jobs:
   smoke:
-    name: ${{ matrix.os }} (PHP ${{ matrix.php-version }})
+    name: ${{ matrix.os }} (PHP ${{ matrix.php-version }}, core ${{ matrix.core-ref }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -15,8 +18,10 @@ jobs:
         include:
           - os: ubuntu-24.04
             php-version: "8.6"
+            core-ref: 0.5.17
           - os: macos-15
             php-version: "8.6"
+            core-ref: 0.5.17
 
     steps:
       - name: Checkout vision extension
@@ -26,7 +31,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: zydbkqf/ext-onnxruntime
-          ref: main
+          ref: ${{ matrix.core-ref }}
           path: ext-onnxruntime
 
       - uses: shivammathur/setup-php@v2
@@ -82,6 +87,144 @@ jobs:
 
       - name: Run PHPT suite (core ABI + YOLO model gate)
         run: bash tests/run-tests.sh
+
+  compat:
+    name: compat-php-${{ matrix.php-version }} (build only, core ${{ matrix.core-ref }})
+    runs-on: ubuntu-24.04
+    # Older PHP series are build-only: verify the extension compiles and loads
+    # against the baseline core ABI header, without the real-model PHPT gates.
+    # The full PHPT suite runs on the smoke job against PHP 8.6.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ["8.0", "8.1", "8.2", "8.3", "8.4", "8.5"]
+        core-ref: ["0.5.17"]
+
+    steps:
+      - name: Checkout vision extension
+        uses: actions/checkout@v4
+
+      - name: Checkout sibling core extension (ABI header)
+        uses: actions/checkout@v4
+        with:
+          repository: zydbkqf/ext-onnxruntime
+          ref: ${{ matrix.core-ref }}
+          path: ext-onnxruntime
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          coverage: none
+
+      - name: Install Linux decode libraries
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev libwebp-dev libgif-dev libavif-dev
+
+      - name: Build vision extension
+        run: |
+          set -euo pipefail
+          phpize --clean
+          phpize
+          ./configure --with-webp --with-gif --with-avif
+          make -j"${JOBS:-8}"
+
+      - name: Verify vision module loads
+        run: php -n -d extension="$PWD/modules/ort_vision.so" -m | grep -qx ort_vision
+
+  core-main:
+    name: core-main (PHP 8.6, advisory)
+    runs-on: ubuntu-24.04
+    # Forward-compat check against core HEAD, not the released baseline.
+    # Advisory only: catches an upstream ABI break early, but a red job is not
+    # a release blocker.  Runs the same full build + PHPT pipeline as smoke.
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - name: Checkout vision extension
+        uses: actions/checkout@v4
+
+      - name: Checkout core extension HEAD
+        uses: actions/checkout@v4
+        with:
+          repository: zydbkqf/ext-onnxruntime
+          ref: main
+          path: ext-onnxruntime
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.6"
+          coverage: none
+
+      - name: Cache core ONNX Runtime NuGet SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ext-onnxruntime/nuget
+          key: ort-nuget-${{ runner.os }}-${{ runner.arch }}-cpu-1.32.0
+
+      - name: Install Linux decode libraries
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev libwebp-dev libgif-dev libavif-dev
+
+      - name: Build core extension (HEAD)
+        working-directory: ext-onnxruntime
+        run: |
+          set -euo pipefail
+          phpize --clean
+          phpize
+          ./configure
+          make -j"${JOBS:-8}"
+
+      - name: Verify package.xml covers the tree
+        run: bash tests/check-package-contents.sh
+
+      - name: Build vision extension
+        run: |
+          set -euo pipefail
+          phpize --clean
+          phpize
+          ./configure --with-webp --with-gif --with-avif
+          make -j"${JOBS:-8}"
+
+      - name: Fetch pinned model and sample fixtures
+        run: bash tests/fetch-model-fixtures.sh
+
+      - name: Run PHPT suite against core HEAD
+        run: bash tests/run-tests.sh
+
+  windows:
+    name: windows-2025 (PHP 8.6, advisory)
+    runs-on: windows-2025
+    # Advisory only: mirrors the source build so packaging/compile breaks show
+    # up before a release. The vs18 SDK toolset provisioning on the runner is
+    # intermittent, so a red Windows job is not treated as a release blocker;
+    # it verifies the extension compiles and links under config.w32, it does not
+    # run the PHPT model gates.
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - name: Checkout vision extension
+        uses: actions/checkout@v4
+
+      - name: Checkout sibling core extension (ABI header)
+        uses: actions/checkout@v4
+        with:
+          repository: zydbkqf/ext-onnxruntime
+          ref: 0.5.17
+          path: ext-onnxruntime
+
+      - name: Build the extension (config.w32 / nmake)
+        uses: php/php-windows-builder/extension@v1
+        with:
+          php-version: "8.6"
+          arch: x64
+          ts: nts
+          args: --with-webp --with-avif
+          run-tests: false
 
   sanitizer:
     name: sanitizer ${{ matrix.os }} (ASan/UBSan${{ matrix.lsan }})

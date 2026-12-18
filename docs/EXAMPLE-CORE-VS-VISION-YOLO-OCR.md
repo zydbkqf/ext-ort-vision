@@ -147,15 +147,72 @@ names from `classId` on the application side.
 - **GD / Imagick adapters.** `Image::fromGd` and `Image::fromImagick` are optional
   bridges; the native decoders do not require GD.
 
-## Performance framing
+## Measured benchmark (this VM)
 
-The core example measured roughly 150 ms of PHP-side work per image on its box
-(~103 ms GD decode/resize, ~29 ms PHP NMS, ~18 ms DB components and crops).
-That PHP looping is the work the vision layer moves into C++; the EP and session
-numbers (session create, warm inference, OpenVINO compile) are carried over
-unchanged. This page adds no new benchmark: when timing a vision pipeline, use
-the same method as the core example — `hrtime(true)` per stage, warm medians
-over several repeats, and report the host CPU flags.
+Both stacks were run on the same test VM, same fp32 weights, same 1280×1601
+street photo, 2 intra-op threads, 9-repeat warm median. The runner script is
+[`benchmarks/bench-yolo-ocr-vision.php`](../benchmarks/bench-yolo-ocr-vision.php);
+raw JSON:
+[`benchmarks/results/linux-nts-yolo-ocr-core-vs-vision.json`](../benchmarks/results/linux-nts-yolo-ocr-core-vs-vision.json).
+
+**Host / stack**
+
+| | |
+| --- | --- |
+| CPU | Intel Xeon Platinum vCPU, 4 vCPU, 7270 MiB RAM, Ubuntu 6.8.0-87 x86_64 |
+| Flags | avx, avx2, avx512bw/cd/dq/f/vl — **no** VNNI / AVX-VNNI / AMX-INT8 / AMX-BF16 exposed by the VM |
+| PHP | 8.5.12 NTS (`php:8.5-cli`) |
+| ORT / EP | ORT 1.32.0 CPU NuGet; OpenVINO EP 1.8.1 CPU; core ext 0.5.17 ABI v1 |
+
+> This VM differs from the core example's original Sapphire Rapids box (2 vCPU,
+> VNNI/AMX). The numbers below are measured here only; do not compare them
+> against the SPR figures in `EXAMPLE-OPENVINO-YOLO-OCR.md`.
+
+**Warm medians (ms)**
+
+| Backend | Stack | YOLO | OCR det | OCR rec |
+| --- | --- | ---: | ---: | ---: |
+| CPU | core only — inference only | 52.59 | 30.04 | 13.01 |
+| CPU | core + vision — runner bundle | 72.46 | 39.93 | 41.30 |
+| OpenVINO | core only — inference only | 45.70 | 21.01 | 6.81 |
+| OpenVINO | core + vision — runner bundle | 60.96 | 25.70 | 20.76 |
+
+**Scope caveat.** The two columns are not 1:1 comparable. The core-only
+median is the `Session::run` call alone; decode, letterbox, NMS, DB components
+and CTC run as PHP GD / PHP array passes. The vision median is the whole runner
+call — C++ preprocess/letterbox + the same core `Session::run` + C++ head
+decode/NMS/DB/CTC. The EP inference underneath is the unchanged core session;
+the runner bundle's extra time is the preprocess and head decode that core
+keeps in PHP.
+
+**Cold stage costs (CPU, ms)** show where the PHP work goes in core only:
+
+| Core-only stage | Cost | Vision equivalent |
+| --- | ---: | --- |
+| GD decode | 38.56 | native JPEG decode 33.03 |
+| GD letterbox + BMP→RGB bytes | 106.09 | folded into `Detector::detect` (C letterbox) |
+| YOLO decode + PHP NMS | 45.87 | folded into `Detector::detect` (C NMS) |
+| DB 8-connected components | 15.56 | folded into `Ocr::detectLines` (C DB) |
+| ROI crop / per-line crop | ~14 | GD crop bridge 12.13; strip warp in `recognize` (C) |
+
+On this VM OpenVINO beats CPU for inference in both stacks (smaller rec head
+benefits most); the large OpenVINO session-create cost (OV compile, ~300–430 ms
+per session cold) is identical in both stacks and stays on core.
+
+**Parity.** Both stacks detect the same bus (cls 5) plus five cars. The first
+text line decodes as `156LASALLE` (score 0.995) in both; the second low-score
+strip diverges (`K915` core vs `KSIS` vision, score 0.67) — recognition quality
+on small/low-contrast strips is not gated by this benchmark.
+
+### Framing
+
+The core example's original box measured roughly 150 ms of PHP-side work per
+image (~103 ms GD decode/resize, ~29 ms PHP NMS, ~18 ms DB components and
+crops). That PHP looping is the work the vision layer moves into C++; session
+creation, EP selection and warm inference numbers are carried over unchanged.
+When timing a vision pipeline, use the same method as the core example —
+`hrtime(true)` per stage, warm medians over several repeats, and report the
+host CPU flags.
 
 ## Caveats
 

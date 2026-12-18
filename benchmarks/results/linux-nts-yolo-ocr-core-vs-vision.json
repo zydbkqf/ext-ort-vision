@@ -1,0 +1,109 @@
+{
+  "task": "YOLO11n detect -> PP-OCRv4 DB det -> CTC recognize, street photo 1280x1601",
+  "captured_at": "2026-12-18",
+  "host": {
+    "vendor": "Intel Xeon Platinum (vCPU, generic cloud VM)",
+    "vcpus": 4,
+    "ram_mib": 7270,
+    "os": "Ubuntu 6.8.0-87-generic x86_64",
+    "container": "php:8.5-cli",
+    "cpu_flags": [
+      "avx",
+      "avx2",
+      "avx512bw",
+      "avx512cd",
+      "avx512dq",
+      "avx512f",
+      "avx512vl"
+    ],
+    "flags_note": "No avx512_vnni / avx_vnni / amx_int8 / amx_bf16 / avx512_bf16 exposed by the VM. This differs from the core example's original Sapphire Rapids box (2 vCPU, VNNI/AMX); the numbers here are measured on this VM only."
+  },
+  "stack": {
+    "php": "8.5.12 NTS",
+    "onnxruntime": "1.32.0 CPU NuGet build",
+    "openvino_ep": "1.8.1 CPU device",
+    "core_extension": "0.5.17 ABI v1",
+    "vision_extension": "built from main (Linux NTS)",
+    "threads": 2,
+    "reps": 9,
+    "warmup": "implicit in the 9-repeat median",
+    "precision": "fp32",
+    "models": {
+      "yolo": "yolo11n.onnx",
+      "det": "ch_PP-OCRv4_det_infer.onnx",
+      "rec": "ch_PP-OCRv4_rec_infer.onnx",
+      "charset": "ppocr_keys_v1.txt"
+    }
+  },
+  "measurement_scope": {
+    "core_only": "Warm median is the ORT Session::run call only; decode/letterbox/NMS/DB/CTC are PHP GD or PHP arrays and are timed as separate cold stages.",
+    "core_plus_vision": "Warm median is the whole runner call: C++ preprocess/letterbox + ORT inference + C++ head decode/NMS/DB/CTC. It is not an inference-only number and must not be compared 1:1 with the core-only inference median."
+  },
+  "core_only": {
+    "cpu": {
+      "warm_median_ms": { "yolo_infer": 52.59, "ocr_det_infer": 30.04, "ocr_rec_infer": 13.01 },
+      "cold_total_ms": 599.84,
+      "cold_stages_ms": {
+        "gd_decode": 38.56,
+        "gd_letterbox": 56.69,
+        "gd_to_rgb_bytes": 49.40,
+        "tensor_from_buffer": 7.84,
+        "yolo_session_create": 85.80,
+        "yolo_run": 63.91,
+        "yolo_decode_nms": 45.87,
+        "roi_crop": 10.65,
+        "det_session_create": 61.13,
+        "det_run": 39.72,
+        "db_components": 15.56,
+        "rec_session_create": 86.38,
+        "rec_per_line": 38.22
+      }
+    },
+    "openvino": {
+      "warm_median_ms": { "yolo_infer": 45.70, "ocr_det_infer": 21.01, "ocr_rec_infer": 6.81 },
+      "cold_total_ms": 1524.16,
+      "cold_stages_ms": {
+        "yolo_session_create": 431.98,
+        "det_session_create": 293.20,
+        "rec_session_create": 313.74
+      }
+    }
+  },
+  "core_plus_vision": {
+    "cpu": {
+      "warm_median_ms": { "yolo_runner": 72.46, "ocr_det_runner": 39.93, "ocr_rec_runner": 41.30 },
+      "cold_stages_ms": {
+        "native_decode": 33.03,
+        "yolo_session_create": 68.65,
+        "yolo_runner": 80.25,
+        "roi_crop_gd": 12.13,
+        "det_session_create": 41.44,
+        "det_lines_runner": 64.99,
+        "rec_session_create": 80.39,
+        "recognize_runner": 43.64
+      }
+    },
+    "openvino": {
+      "warm_median_ms": { "yolo_runner": 60.96, "ocr_det_runner": 25.70, "ocr_rec_runner": 20.76 },
+      "cold_stages_ms": {
+        "native_decode": 33.98,
+        "yolo_session_create": 424.87,
+        "yolo_runner": 134.39,
+        "roi_crop_gd": 12.11,
+        "det_session_create": 268.95,
+        "det_lines_runner": 72.13,
+        "rec_session_create": 310.29,
+        "recognize_runner": 55.60
+      }
+    }
+  },
+  "parity": {
+    "detections": 6,
+    "detection_classes": "bus (cls 5) + 5 cars, matching core",
+    "recognized_lines": [
+      { "text": "156LASALLE", "score": 0.995, "matches_core": true },
+      { "text": "KSIS", "score": 0.671, "core_text": "K915", "matches_core": false, "note": "Second low-score strip diverges between stacks; recognition quality on small/low-contrast strips is not gated by this benchmark." }
+    ]
+  },
+  "repeatability": "A second run agreed within ~1.5 ms on every warm median; values above are the second run."
+}

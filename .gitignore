@@ -39,6 +39,7 @@
 
 # Windows phpize / php-sdk generated files
 /x64/
+/php-bin/
 /configure.bat
 /config.nice.bat
 /configure.js

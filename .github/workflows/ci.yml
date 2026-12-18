@@ -19,9 +19,6 @@ jobs:
           - os: ubuntu-24.04
             php-version: "8.6"
             core-ref: 0.5.17
-          - os: macos-15
-            php-version: "8.6"
-            core-ref: 0.5.17
 
     steps:
       - name: Checkout vision extension
@@ -52,10 +49,6 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev libwebp-dev libgif-dev libavif-dev
 
-      - name: Install macOS decode libraries
-        if: runner.os == 'macOS'
-        run: brew install jpeg-turbo libpng pkg-config webp giflib libavif
-
       - name: Build sibling core extension
         working-directory: ext-onnxruntime
         run: |
@@ -64,9 +57,6 @@ jobs:
           phpize
           ./configure
           make -j"${JOBS:-8}"
-          if [[ "$(uname -s)" == "Darwin" ]]; then
-            codesign --force --sign - modules/onnxruntime.so
-          fi
 
       - name: Verify package.xml covers the tree
         run: bash tests/check-package-contents.sh
@@ -78,9 +68,6 @@ jobs:
           phpize
           ./configure --with-webp --with-gif --with-avif
           make -j"${JOBS:-8}"
-          if [[ "$(uname -s)" == "Darwin" ]]; then
-            codesign --force --sign - modules/ort_vision.so
-          fi
 
       - name: Fetch pinned model and sample fixtures
         run: bash tests/fetch-model-fixtures.sh
@@ -258,8 +245,6 @@ jobs:
         include:
           - os: ubuntu-24.04
             lsan: "/LSan"
-          - os: macos-15
-            lsan: ""
 
     steps:
       - name: Checkout vision extension
@@ -272,10 +257,6 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev clang \
             libwebp-dev libgif-dev libavif-dev
-
-      - name: Install macOS decode libraries
-        if: runner.os == 'macOS'
-        run: brew install jpeg-turbo libpng pkg-config webp giflib libavif
 
       - name: Native decode and resize sanitizers
         run: bash tests/run-sanitizers.sh

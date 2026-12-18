@@ -27,7 +27,7 @@ listed = {f.get("name") for f in root.iter("{http://pear.php.net/dtd/package-2.0
 # and deliberately not packaged; gitignored model/photo fixtures are excluded
 # from `git ls-files` and so are not expected here.
 areas = ("src/", "tests/")
-roots = ("config.m4", "README.md", "composer.json", "LICENSE", "NOTICE")
+roots = ("config.m4", "config.w32", "README.md", "composer.json", "LICENSE", "NOTICE")
 
 tracked = subprocess.run(
     ["git", "ls-files", "-co", "--exclude-standard"],

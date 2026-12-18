@@ -28,12 +28,14 @@
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
+   <file name="config.w32" role="src"/>
    <file name="README.md" role="doc"/>
    <file name="composer.json" role="doc"/>
    <file name="LICENSE" role="doc"/>
    <file name="NOTICE" role="doc"/>
    <file name="src/core_bridge.cpp" role="src"/>
    <file name="src/core_bridge.h" role="src"/>
+   <file name="src/dl_sym.h" role="src"/>
    <file name="src/decoder.cpp" role="src"/>
    <file name="src/decoder.h" role="src"/>
    <file name="src/detection.cpp" role="src"/>

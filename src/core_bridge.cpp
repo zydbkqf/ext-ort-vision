@@ -6,8 +6,8 @@
 
 #include <cstddef>
 #include <cstring>
-#include <dlfcn.h>
 
+#include "dl_sym.h"
 #include "zend_hash.h"
 #include "zend_modules.h"
 
@@ -32,14 +32,14 @@ void *resolveEntry() {
         zend_hash_str_find_ptr(&module_registry, CORE_MODULE_NAME,
                                std::strlen(CORE_MODULE_NAME)));
     if (core != nullptr && core->handle != nullptr) {
-        void *sym = dlsym(core->handle, CORE_ENTRY_SYMBOL);
+        void *sym = resolveModuleSymbol(core->handle, CORE_ENTRY_SYMBOL);
         if (sym != nullptr) {
             g_tier = CoreTier::ModuleHandle;
             return sym;
         }
     }
 
-    void *sym = dlsym(RTLD_DEFAULT, CORE_ENTRY_SYMBOL);
+    void *sym = resolveGlobalSymbol(CORE_ENTRY_SYMBOL);
     if (sym != nullptr) {
         g_tier = CoreTier::GlobalDlsym;
         return sym;

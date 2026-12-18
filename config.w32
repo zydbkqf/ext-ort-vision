@@ -1,0 +1,139 @@
+// vim:ft=javascript
+//
+// Windows build configuration for the ort_vision PHP extension.
+//
+// This file mirrors config.m4 for the php-sdk build system (buildconf /
+// configure / nmake), which does not use autoconf/phpize.  The extension
+// never links against the onnxruntime core or ORT; it resolves the core ABI
+// entry at runtime, so only the decode codecs below are linked here.
+//
+// Required decode dependencies (PHP SDK deps layout):
+//   libjpeg-turbo / IJG libjpeg, libpng, zlib
+// Optional codecs (omit to compile the codec out behind a stub):
+//   --with-webp[=DIR]  --with-gif[=DIR]  --with-avif[=DIR]
+//   DIR = SDK root carrying include\ and lib\; bare = search the SDK deps.
+
+// PHP's Windows build lists the sources from src/ in the linker object list,
+// but its default compiler rule writes all objects into $(BUILD_DIR) itself.
+// Create the src object directory and redirect the compiler's /Fo output so a
+// clean php-sdk/php-windows-builder run does not fail with LNK1181.
+var build_dir = get_define("BUILD_DIR");
+if (build_dir) {
+	var abs_build_dir = FSO.GetAbsolutePathName(build_dir);
+	var build_parent = FSO.GetParentFolderName(abs_build_dir);
+	if (!FSO.FolderExists(build_parent)) {
+		FSO.CreateFolder(build_parent);
+	}
+	if (!FSO.FolderExists(abs_build_dir)) {
+		FSO.CreateFolder(abs_build_dir);
+	}
+	if (!FSO.FolderExists(abs_build_dir + "\\src")) {
+		FSO.CreateFolder(abs_build_dir + "\\src");
+	}
+}
+
+ARG_WITH("webp", "WebP decode support", "no");
+ARG_WITH("gif", "GIF decode support", "no");
+ARG_WITH("avif", "AVIF decode support", "no");
+
+// --- Required: libjpeg-turbo / IJG libjpeg ----------------------------------
+if (!CHECK_LIB("libjpeg_a.lib;libjpeg.lib", "ort_vision", "")) {
+	ERROR("libjpeg (libjpeg-turbo) is required for JPEG decode");
+}
+CHECK_HEADER("jpeglib.h", "CFLAGS_ORT_VISION",
+	PHP_PHP_BUILD + "\\include;" + php_usual_include_suspects);
+
+// --- Required: libpng (header lives in a versioned subdir) ------------------
+if (!CHECK_LIB("libpng_a.lib;libpng.lib", "ort_vision", "")) {
+	ERROR("libpng is required for PNG decode");
+}
+if (!CHECK_HEADER("png.h", "CFLAGS_ORT_VISION",
+	PHP_PHP_BUILD + "\\include\\libpng16;" +
+	PHP_PHP_BUILD + "\\include\\libpng15;" +
+	PHP_PHP_BUILD + "\\include\\libpng12;" +
+	php_usual_include_suspects)) {
+	ERROR("png.h not found; install the PHP SDK libpng development files");
+}
+
+// --- Required: zlib (pulled in by libpng; linked explicitly) ----------------
+if (!SETUP_ZLIB_LIB("ort_vision", "")) {
+	ERROR("zlib is required for PNG inflate");
+}
+CHECK_HEADER("zlib.h", "CFLAGS",
+	PHP_PHP_BUILD + "\\include;" + php_usual_include_suspects);
+
+// --- Optional: WebP ---------------------------------------------------------
+if (PHP_WEBP != "no") {
+	var webpInc = PHP_WEBP == "yes"
+		? PHP_PHP_BUILD + "\\include"
+		: PHP_WEBP + "\\include";
+	if (CHECK_HEADER("webp/decode.h", "CFLAGS_ORT_VISION",
+			webpInc + ";" + php_usual_include_suspects) &&
+		CHECK_LIB("libwebp_a.lib;libwebp.lib", "ort_vision", PHP_WEBP)) {
+		AC_DEFINE("HAVE_WEBP", 1, "Build with WebP decode support");
+	} else {
+		WARNING("libwebp not enabled; headers and library not found");
+	}
+}
+
+// --- Optional: GIF (giflib) -------------------------------------------------
+if (PHP_GIF != "no") {
+	var gifInc = PHP_GIF == "yes"
+		? PHP_PHP_BUILD + "\\include"
+		: PHP_GIF + "\\include";
+	if (CHECK_HEADER("gif_lib.h", "CFLAGS_ORT_VISION",
+			gifInc + ";" + php_usual_include_suspects) &&
+		CHECK_LIB("giflib_a.lib;giflib.lib;libgif.lib;gif.lib",
+			"ort_vision", PHP_GIF)) {
+		AC_DEFINE("HAVE_GIF", 1, "Build with GIF decode support");
+	} else {
+		WARNING("giflib not enabled; headers and library not found");
+	}
+}
+
+// --- Optional: AVIF (libavif) ----------------------------------------------
+if (PHP_AVIF != "no") {
+	var avifInc = PHP_AVIF == "yes"
+		? PHP_PHP_BUILD + "\\include"
+		: PHP_AVIF + "\\include";
+	if (CHECK_HEADER("avif/avif.h", "CFLAGS_ORT_VISION",
+			avifInc + ";" + php_usual_include_suspects) &&
+		CHECK_LIB("avif_a.lib;avif.lib", "ort_vision", PHP_AVIF) &&
+		CHECK_LIB("aom_a.lib", "ort_vision", PHP_AVIF)) {
+		AC_DEFINE("HAVE_AVIF", 1, "Build with AVIF decode support");
+	} else {
+		WARNING("libavif not enabled; headers and library not found");
+	}
+}
+
+// The core ABI header is resolved at runtime, not linked.  Add the sibling
+// core checkout (local spike or CI nested checkout) to the include path; a
+// missing -I path is harmless to the compiler.
+ADD_FLAG("CFLAGS_ORT_VISION",
+	"/I\"" + configure_module_dirname + "\\..\\ext-onnxruntime\\include\" " +
+	"/I\"" + configure_module_dirname + "\\ext-onnxruntime\\include\"");
+
+// The GD adapter reads PHP bundled GD internals behind this header.  When the
+// header is absent the file compiles a stub that reports unavailable; the
+// JPEG/PNG self-decode path must not depend on GD headers.
+if (CHECK_HEADER("gd.h", "CFLAGS_ORT_VISION",
+		PHP_PHP_BUILD + "\\include\\ext\\gd\\libgd;" +
+		configure_module_dirname + "\\..\\ext\\gd\\libgd;" +
+		php_usual_include_suspects)) {
+	AC_DEFINE("HAVE_PHP_GD_HEADER", 1, "PHP bundled GD development header present");
+}
+
+ADD_FLAG("CFLAGS_BD_", "/Fo$(BUILD_DIR)\\src\\");
+
+EXTENSION("ort_vision",
+	"src/vision.cpp src/image_buffer.cpp src/decoder.cpp " +
+	"src/jpeg_decoder.cpp src/png_decoder.cpp src/webp_decoder.cpp " +
+	"src/gif_decoder.cpp src/avif_decoder.cpp src/exif_orientation.cpp " +
+	"src/gd_adapter.cpp src/imagick_adapter.cpp src/recognition.cpp " +
+	"src/db_detection.cpp src/warp.cpp src/classify.cpp src/core_bridge.cpp " +
+	"src/preprocess.cpp src/detection.cpp src/document.cpp src/blazeface.cpp " +
+	"src/movenet.cpp src/segmentation.cpp src/embedding.cpp src/face_align.cpp",
+	"yes",
+	"/std:c++17 /EHsc /DNOMINMAX /DZEND_ENABLE_STATIC_TSRMLS_CACHE=1");
+
+AC_DEFINE("HAVE_ORT_VISION", 1, "Define to 1 if the ort_vision extension is available.");

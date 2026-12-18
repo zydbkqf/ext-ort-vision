@@ -7,8 +7,8 @@
 #if defined(HAVE_PHP_GD_HEADER)
 
 #include <cstring>
-#include <dlfcn.h>
 
+#include "dl_sym.h"
 #include "zend_hash.h"
 #include "zend_modules.h"
 
@@ -44,14 +44,14 @@ gd_accessor_fn resolveAccessor() {
         zend_hash_str_find_ptr(&module_registry, GD_MODULE_NAME,
                                std::strlen(GD_MODULE_NAME)));
     if (gd != nullptr && gd->handle != nullptr) {
-        void *sym = dlsym(gd->handle, GD_ACCESSOR_SYMBOL);
+        void *sym = resolveModuleSymbol(gd->handle, GD_ACCESSOR_SYMBOL);
         if (sym != nullptr) {
             g_accessor = reinterpret_cast<gd_accessor_fn>(sym);
             return g_accessor;
         }
     }
 
-    void *sym = dlsym(RTLD_DEFAULT, GD_ACCESSOR_SYMBOL);
+    void *sym = resolveGlobalSymbol(GD_ACCESSOR_SYMBOL);
     if (sym != nullptr) {
         g_accessor = reinterpret_cast<gd_accessor_fn>(sym);
     }

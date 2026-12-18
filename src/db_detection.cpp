@@ -30,6 +30,9 @@ void validateOptions(const DbDetectionOptions &opts) {
     if (opts.minSize <= 0) {
         throw DecodeError("DB minSize must be positive");
     }
+    if (opts.minSize > 4096) {
+        throw DecodeError("DB minSize exceeds 4096 pixels");
+    }
     if (opts.maxDetections <= 0) {
         throw DecodeError("DB maxDetections must be positive");
     }
@@ -277,7 +280,7 @@ std::vector<TextRegion> detectPaddleDb(const float *map, int64_t height,
     for (const Component &component :
          components(map, static_cast<int32_t>(width),
                     static_cast<int32_t>(height), opts.scoreThreshold)) {
-        if (component.count < opts.minSize * opts.minSize) {
+        if (component.count < sizeProduct(opts.minSize, opts.minSize, "DB minSize")) {
             continue;
         }
 

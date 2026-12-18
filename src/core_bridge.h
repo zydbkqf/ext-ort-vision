@@ -60,6 +60,11 @@ const php_ort_core_api_v1 *coreApi();
 CoreTier coreTier();
 bool coreApiValid();
 
+/* Human-readable reason the core table could not be resolved or validated;
+ * empty when the ABI chain is available.  Distinguishes a missing extension,
+ * a null entry, an ABI version mismatch, and a struct/field incompatibility. */
+std::string coreBridgeError();
+
 /* Drop the cached resolution so the next call re-runs the three-tier search.
  * Called from module shutdown; session/tensor handles are not cached here. */
 void coreResetCache();

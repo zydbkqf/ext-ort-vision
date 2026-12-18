@@ -35,7 +35,8 @@ int parseTiffOrientation(const uint8_t *tiff, size_t length) {
     }
 
     const uint32_t ifd0 = readU32(tiff + 4, littleEndian);
-    if (ifd0 == 0 || static_cast<size_t>(ifd0) + 2 > length) {
+    if (ifd0 == 0 || static_cast<size_t>(ifd0) > length ||
+        length - static_cast<size_t>(ifd0) < 2) {
         return 0;
     }
     const uint16_t entries = readU16(tiff + ifd0, littleEndian);

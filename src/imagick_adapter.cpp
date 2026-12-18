@@ -58,6 +58,12 @@ void decodeFromImagick(zval *imagickObject, const DecodeLimits &limits,
     zval *ret = zend_call_method_with_0_params(
         Z_OBJ_P(imagickObject), ce, nullptr, "getImageBlob", &guard.blob);
 
+    if (EG(exception) != nullptr) {
+        // Preserve a pending Imagick-raised PHP exception; do not mask it with
+        // a generic decode failure.
+        throw DecodeError("");
+    }
+
     if (ret == nullptr || Z_TYPE_P(&guard.blob) != IS_STRING) {
         throw DecodeError("Imagick object produced no encoded image blob");
     }

@@ -13,13 +13,14 @@ cd "$root"
 cxx="${CXX:-clang++}"
 asan_out="/tmp/ort_vision_native_stress_asan"
 
-cflags="$(pkg-config --cflags libjpeg libpng zlib 2>/dev/null || true)"
-libs="$(pkg-config --libs libjpeg libpng zlib 2>/dev/null || true)"
+cflags="$(pkg-config --cflags libjpeg libpng zlib libwebp libavif 2>/dev/null || true) -I/opt/homebrew/opt/giflib/include"
+libs="$(pkg-config --libs libjpeg libpng zlib libwebp libavif 2>/dev/null || true) -L/opt/homebrew/opt/giflib/lib -lgif"
+
+# GIF/WebP/AVIF are compiled against their real backend libraries here so the
+# harness exercises those parsers under ASan/UBSan too, not just stubs.
+decoder_defines="-DHAVE_GIF -DHAVE_WEBP -DHAVE_AVIF"
 
 # Zend-free adapters and the preprocessing resampler; no GD/core/bridge sources.
-# webp_decoder.cpp / gif_decoder.cpp / avif_decoder.cpp are compiled without their
-# HAVE_* defines here, so they link the stubs that report unavailable; the stress
-# harness feeds only JPEG/PNG fixtures.
 sources="src/decoder.cpp src/image_buffer.cpp src/jpeg_decoder.cpp \
 src/png_decoder.cpp src/webp_decoder.cpp src/gif_decoder.cpp src/avif_decoder.cpp \
 src/exif_orientation.cpp src/preprocess.cpp src/recognition.cpp src/db_detection.cpp src/warp.cpp src/classify.cpp \
@@ -27,7 +28,7 @@ src/document.cpp src/blazeface.cpp src/movenet.cpp src/segmentation.cpp src/embe
 
 "$cxx" -std=c++17 -g -O1 -fno-omit-frame-pointer \
     -fsanitize=address,undefined -fno-common \
-    -DORTV_TEST_JPEG_FAULT \
+    -DORTV_TEST_JPEG_FAULT $decoder_defines \
     -Isrc $cflags \
     tests/native_decode_stress.cpp $sources $libs \
     -o "$asan_out"

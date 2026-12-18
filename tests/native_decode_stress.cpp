@@ -342,6 +342,19 @@ int main(int argc, char **argv) {
     decodeFixture(dir, "cmyk.jpg", false);
     decodeFixture(dir, "unsupported.bin", false);
 
+    // GIF / WebP / AVIF parsers through the same dispatch.
+    decodeFixture(dir, "palette.gif", true);
+    decodeFixture(dir, "palette-offset.gif", true);
+    decodeFixture(dir, "rgba.gif", true);
+    decodeFixture(dir, "interlace-band.gif", true);
+    decodeFixture(dir, "transparent.gif", true);
+    decodeFixture(dir, "transparent-kept.gif", true);
+    decodeFixture(dir, "palette.webp", true);
+    decodeFixture(dir, "rgba.webp", true);
+    decodeFixture(dir, "palette.avif", true);
+    decodeFixture(dir, "rgba.avif", true);
+    decodeFixture(dir, "oversized.gif", false);
+
     // Repeated corrupt rounds to stress session alloc/free and longjmp unwind.
     for (int i = 0; i < 200; ++i) {
         corruptRound(i);

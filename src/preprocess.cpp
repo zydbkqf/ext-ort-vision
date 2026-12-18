@@ -186,6 +186,10 @@ ImageBuffer classifierCrop(const ImageBuffer &img, int32_t shortest,
     if (shortest <= 0) {
         throw DecodeError("classifier: shortest edge must be positive");
     }
+    if (shortest > kMaxModelDimension) {
+        throw DecodeError("classifier: shortest edge exceeds " +
+                          std::to_string(kMaxModelDimension) + " pixels");
+    }
 
     const int32_t sw = img.width;
     const int32_t sh = img.height;
@@ -193,6 +197,7 @@ ImageBuffer classifierCrop(const ImageBuffer &img, int32_t shortest,
                         static_cast<float>(std::min(sw, sh));
     int32_t rw = std::max(1, static_cast<int32_t>(std::lround(static_cast<float>(sw) * scale)));
     int32_t rh = std::max(1, static_cast<int32_t>(std::lround(static_cast<float>(sh) * scale)));
+    validateTarget(rw, rh);
     if (rw < dstW || rh < dstH) {
         throw DecodeError("classifier: resized edge smaller than crop; raise `shortest`");
     }

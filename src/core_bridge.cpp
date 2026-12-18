@@ -24,6 +24,7 @@ const php_ort_core_api_v1 *g_api = nullptr;
 CoreTier g_tier = CoreTier::Unavailable;
 bool g_valid = false;
 bool g_resolved = false;
+std::string g_invalidReason;
 
 /* Tier 1: loaded module registry -> captured dlopen handle.  Tier 2: global
  * symbol lookup.  Tier 3: neither, degrade. */
@@ -49,17 +50,15 @@ void *resolveEntry() {
     return nullptr;
 }
 
-bool fieldCovered(const php_ort_core_api_v1 *api, size_t offset) {
-    return api->struct_size >= static_cast<uint32_t>(offset);
+bool fieldCovered(const php_ort_core_api_v1 *api, size_t offset, size_t width) {
+    return api->struct_size >= static_cast<uint32_t>(offset + width);
 }
 
-template <typename Fn>
-bool requiredField(const php_ort_core_api_v1 *api, size_t offset, Fn fn) {
-    return fieldCovered(api, offset) && fn != nullptr;
-}
-
-bool validateApi(const php_ort_core_api_v1 *api) {
+bool validateApi(const php_ort_core_api_v1 *api, std::string &reason) {
     if (api->abi_version != PHP_ORT_CORE_ABI_VERSION) {
+        reason = "core ABI version mismatch: extension expects ABI " +
+                 std::to_string(PHP_ORT_CORE_ABI_VERSION) + ", core reports " +
+                 std::to_string(api->abi_version);
         return false;
     }
     /* The last field this extension calls in declaration order.  The core must
@@ -69,26 +68,38 @@ bool validateApi(const php_ort_core_api_v1 *api) {
     const size_t requiredTail =
         offsetof(php_ort_core_api_v1, session_run) + sizeof(api->session_run);
     if (api->struct_size < requiredTail) {
+        reason = "core ABI struct is too small: core build predates required fields";
         return false;
     }
-    return requiredField(api, offsetof(php_ort_core_api_v1, session_from_zval),
-                         api->session_from_zval) &&
-           requiredField(api, offsetof(php_ort_core_api_v1, tensor_shape),
-                         api->tensor_shape) &&
-           requiredField(api, offsetof(php_ort_core_api_v1, tensor_dtype),
-                         api->tensor_dtype) &&
-           requiredField(api, offsetof(php_ort_core_api_v1, tensor_bytes),
-                         api->tensor_bytes) &&
-           requiredField(api, offsetof(php_ort_core_api_v1, tensor_release),
-                         api->tensor_release) &&
-           requiredField(api, offsetof(php_ort_core_api_v1, outputs_release),
-                         api->outputs_release) &&
-           requiredField(api, offsetof(php_ort_core_api_v1, err_release),
-                         api->err_release) &&
-           requiredField(api, offsetof(php_ort_core_api_v1, tensor_from_buffer),
-                         api->tensor_from_buffer) &&
-           requiredField(api, offsetof(php_ort_core_api_v1, session_run),
-                         api->session_run);
+    auto required = [&](const char *name, size_t offset,
+                        auto fn) -> bool {
+        if (!fieldCovered(api, offset, sizeof(fn)) || fn == nullptr) {
+            reason = std::string("core ABI table missing required field: ") + name;
+            return false;
+        }
+        return true;
+    };
+    return required("session_from_zval",
+                     offsetof(php_ort_core_api_v1, session_from_zval),
+                     api->session_from_zval) &&
+           required("tensor_shape", offsetof(php_ort_core_api_v1, tensor_shape),
+                    api->tensor_shape) &&
+           required("tensor_dtype", offsetof(php_ort_core_api_v1, tensor_dtype),
+                    api->tensor_dtype) &&
+           required("tensor_bytes", offsetof(php_ort_core_api_v1, tensor_bytes),
+                    api->tensor_bytes) &&
+           required("tensor_release", offsetof(php_ort_core_api_v1, tensor_release),
+                    api->tensor_release) &&
+           required("outputs_release",
+                    offsetof(php_ort_core_api_v1, outputs_release),
+                    api->outputs_release) &&
+           required("err_release", offsetof(php_ort_core_api_v1, err_release),
+                    api->err_release) &&
+           required("tensor_from_buffer",
+                    offsetof(php_ort_core_api_v1, tensor_from_buffer),
+                    api->tensor_from_buffer) &&
+           required("session_run", offsetof(php_ort_core_api_v1, session_run),
+                    api->session_run);
 }
 
 /* Read one output through the three accessors, each with its own error
@@ -148,19 +159,22 @@ void ensureResolved() {
     g_api = nullptr;
     g_valid = false;
     g_tier = CoreTier::Unavailable;
+    g_invalidReason.clear();
 
     void *sym = resolveEntry();
     if (sym == nullptr) {
+        g_invalidReason = "onnxruntime core extension is not loaded or resolvable";
         g_resolved = false;
         return;
     }
     auto entry = reinterpret_cast<core_entry_fn>(sym);
     g_api = entry();
     if (g_api == nullptr) {
+        g_invalidReason = "core entry returned a null API table";
         g_resolved = false;
         return;
     }
-    g_valid = validateApi(g_api);
+    g_valid = validateApi(g_api, g_invalidReason);
     g_resolved = g_valid;
 }
 
@@ -181,11 +195,17 @@ bool coreApiValid() {
     return g_valid;
 }
 
+std::string coreBridgeError() {
+    ensureResolved();
+    return g_invalidReason;
+}
+
 void coreResetCache() {
     g_resolved = false;
     g_api = nullptr;
     g_tier = CoreTier::Unavailable;
     g_valid = false;
+    g_invalidReason.clear();
 }
 
 CoreChainResult runOnBuffer(zval *sessionZ, const void *data, size_t dataSize,
@@ -194,7 +214,9 @@ CoreChainResult runOnBuffer(zval *sessionZ, const void *data, size_t dataSize,
     CoreChainResult res;
     const php_ort_core_api_v1 *api = coreApi();
     if (api == nullptr) {
-        res.error = "core API unavailable; onnxruntime core not resolvable";
+        res.error = g_invalidReason.empty()
+                        ? "core API unavailable; onnxruntime core not resolvable"
+                        : g_invalidReason;
         return res;
     }
     res.available = true;
@@ -267,14 +289,19 @@ CoreInputInfo sessionInputInfo(zval *sessionZ, size_t index) {
     CoreInputInfo res;
     const php_ort_core_api_v1 *api = coreApi();
     if (api == nullptr) {
-        res.error = "core API unavailable; onnxruntime core not resolvable";
+        res.error = g_invalidReason.empty()
+                        ? "core API unavailable; onnxruntime core not resolvable"
+                        : g_invalidReason;
         return res;
     }
-    if (!fieldCovered(api, offsetof(php_ort_core_api_v1, input_count)) ||
+    if (!fieldCovered(api, offsetof(php_ort_core_api_v1, input_count),
+                      sizeof(api->input_count)) ||
         api->input_count == nullptr ||
-        !fieldCovered(api, offsetof(php_ort_core_api_v1, input_dtype)) ||
+        !fieldCovered(api, offsetof(php_ort_core_api_v1, input_dtype),
+                      sizeof(api->input_dtype)) ||
         api->input_dtype == nullptr ||
-        !fieldCovered(api, offsetof(php_ort_core_api_v1, input_shape)) ||
+        !fieldCovered(api, offsetof(php_ort_core_api_v1, input_shape),
+                      sizeof(api->input_shape)) ||
         api->input_shape == nullptr) {
         res.error = "core does not expose input metadata";
         return res;

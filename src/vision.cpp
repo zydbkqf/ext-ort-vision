@@ -267,9 +267,17 @@ zend_object *regionCloneObject(zend_object *object) {
     zend_object *clone = regionCreateObject(object->ce);
     auto *target = regionObjectFromZendObject(clone);
     if (source->region != nullptr) {
-        target->region = new ortv::TextRegion(*source->region);
+        try {
+            target->region = new ortv::TextRegion(*source->region);
+        } catch (...) {
+            delete target->region;
+            target->region = nullptr;
+            convertCppException();
+        }
     }
-    zend_objects_clone_members(clone, object);
+    if (EG(exception) == nullptr) {
+        zend_objects_clone_members(clone, object);
+    }
     return clone;
 }
 
@@ -295,9 +303,17 @@ zend_object *lineCloneObject(zend_object *object) {
     zend_object *clone = lineCreateObject(object->ce);
     auto *target = lineObjectFromZendObject(clone);
     if (source->line != nullptr) {
-        target->line = new ortv::OcrLine(*source->line);
+        try {
+            target->line = new ortv::OcrLine(*source->line);
+        } catch (...) {
+            delete target->line;
+            target->line = nullptr;
+            convertCppException();
+        }
     }
-    zend_objects_clone_members(clone, object);
+    if (EG(exception) == nullptr) {
+        zend_objects_clone_members(clone, object);
+    }
     return clone;
 }
 
@@ -339,13 +355,21 @@ zend_object *trackerCloneObject(zend_object *object) {
 
 static zend_object *buildTextRegion(const ortv::TextRegion &region) {
     zend_object *object = regionCreateObject(text_region_ce);
-    regionObjectFromZendObject(object)->region = new ortv::TextRegion(region);
+    try {
+        regionObjectFromZendObject(object)->region = new ortv::TextRegion(region);
+    } catch (...) {
+        convertCppException();
+    }
     return object;
 }
 
 static zend_object *buildTextLine(const ortv::OcrLine &line) {
     zend_object *object = lineCreateObject(text_line_ce);
-    lineObjectFromZendObject(object)->line = new ortv::OcrLine(line);
+    try {
+        lineObjectFromZendObject(object)->line = new ortv::OcrLine(line);
+    } catch (...) {
+        convertCppException();
+    }
     return object;
 }
 
@@ -521,6 +545,19 @@ long optLong(zval *opts, const char *key, long def) {
     if (opts == nullptr || Z_TYPE_P(opts) != IS_ARRAY) return def;
     zval *v = zend_hash_str_find(Z_ARRVAL_P(opts), key, std::strlen(key));
     return v == nullptr ? def : zval_get_long(v);
+}
+
+/* Shared upper/lower bound for integer option values that feed buffer sizing
+ * or model geometry; prevents an unbounded optLong from reaching an int32
+ * cast or an allocation. */
+int32_t optBoundedInt32(zval *opts, const char *key, int32_t def,
+                        int32_t min, int32_t max) {
+    long v = optLong(opts, key, def);
+    if (v < min || v > max) {
+        throwDecodeError(std::string(key) + " must be within [" +
+                         std::to_string(min) + ", " + std::to_string(max) + "]");
+    }
+    return static_cast<int32_t>(v);
 }
 
 double optDouble(zval *opts, const char *key, double def) {
@@ -1097,7 +1134,9 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromImagick) {
     } catch (...) {
         delete buffer;
         zval_ptr_dtor(&result);
-        convertCppException();
+        if (EG(exception) == nullptr) {
+            convertCppException();
+        }
         RETURN_THROWS();
     }
     self->buffer = buffer;
@@ -1720,13 +1759,9 @@ PHP_METHOD(OnnxRuntime_Vision_Classifier, predict) {
         RETURN_THROWS();
     }
 
-    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "width", 224));
-    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "height", 224));
-    const int32_t shortest = static_cast<int32_t>(optLong(options_z, "shortest", 256));
-    if (modelW <= 0 || modelH <= 0) {
-        throwDecodeError("width and height must be positive");
-        RETURN_THROWS();
-    }
+    const int32_t modelW = optBoundedInt32(options_z, "width", 224, 1, 4096);
+    const int32_t modelH = optBoundedInt32(options_z, "height", 224, 1, 4096);
+    const int32_t shortest = optBoundedInt32(options_z, "shortest", 256, 1, 4096);
 
     ortv::WarpNormalize norm;
     norm.scale = static_cast<float>(optDouble(options_z, "scale", 1.0 / 255.0));
@@ -3018,8 +3053,7 @@ PHP_METHOD(OnnxRuntime_Vision_Segmenter, segment) {
         static_cast<float>(optDouble(options_z, "maskThreshold", sopts.maskThreshold));
     sopts.maxDetections =
         static_cast<int32_t>(optLong(options_z, "maxDetections", sopts.maxDetections));
-    sopts.maxMaskExtent =
-        static_cast<int32_t>(optLong(options_z, "maxMaskExtent", sopts.maxMaskExtent));
+    sopts.maxMaskExtent = optBoundedInt32(options_z, "maxMaskExtent", sopts.maxMaskExtent, 1, 4096);
     const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 640));
     const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 640));
     ortv::LetterboxGeo geo = geoFromOptions(options_z, modelW, modelH);
@@ -3080,8 +3114,7 @@ PHP_METHOD(OnnxRuntime_Vision_Segmenter, segmentSession) {
         static_cast<float>(optDouble(options_z, "maskThreshold", sopts.maskThreshold));
     sopts.maxDetections =
         static_cast<int32_t>(optLong(options_z, "maxDetections", sopts.maxDetections));
-    sopts.maxMaskExtent =
-        static_cast<int32_t>(optLong(options_z, "maxMaskExtent", sopts.maxMaskExtent));
+    sopts.maxMaskExtent = optBoundedInt32(options_z, "maxMaskExtent", sopts.maxMaskExtent, 1, 4096);
     const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 640));
     const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 640));
     if (modelW <= 0 || modelH <= 0) {
@@ -3345,10 +3378,10 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
             if (!cls.labels.empty()) {
                 cls.session = clsSession;
                 cls.active = true;
-                cls.width = static_cast<int32_t>(
-                    optLong(options_z, "classifierWidth", cls.width));
-                cls.height = static_cast<int32_t>(
-                    optLong(options_z, "classifierHeight", cls.height));
+                cls.width = optBoundedInt32(options_z, "classifierWidth",
+                                            cls.width, 1, 4096);
+                cls.height = optBoundedInt32(options_z, "classifierHeight",
+                                             cls.height, 1, 4096);
                 zval *csoft = zend_hash_str_find(
                     Z_ARRVAL_P(options_z), "classifierSoftmax",
                     sizeof("classifierSoftmax") - 1);
@@ -3862,7 +3895,14 @@ PHP_METHOD(OnnxRuntime_Vision_Tracker, __construct) {
         throwDecodeError("maxAge must be non-negative");
         RETURN_THROWS();
     }
-    self->tracker = new ortv::Tracker(opts);
+    delete self->tracker;
+    self->tracker = nullptr;
+    try {
+        self->tracker = new ortv::Tracker(opts);
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
+    }
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Tracker, update) {

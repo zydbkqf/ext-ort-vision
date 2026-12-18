@@ -126,6 +126,11 @@ public:
             }
         }
 
+        // Drop retired tracks outright so the association vector does not grow
+        // unbounded over a long video stream.
+        tracks_.erase(std::remove_if(tracks_.begin(), tracks_.end(),
+            [](const Track &t) { return !t.active; }), tracks_.end());
+
         return results;
     }
 

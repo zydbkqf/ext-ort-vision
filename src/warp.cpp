@@ -173,12 +173,13 @@ WarpTensor warpQuadToTensor(const ImageBuffer &img,
 
     const auto project = homography(quad);
     const size_t pixels =
-        static_cast<size_t>(opts.width) * static_cast<size_t>(opts.height);
+        sizeProduct(opts.width, opts.height, "warp tensor");
+    const size_t floats = sizeProduct(pixels, 3, "warp tensor");
 
     WarpTensor out;
     out.width = opts.width;
     out.height = opts.height;
-    out.data.resize(pixels * 3, 0.0f);
+    out.data.resize(floats, 0.0f);
 
     const WarpNormalize &norm = opts.normalize;
     const auto normalised = [&](float value, size_t channel) {

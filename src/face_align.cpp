@@ -185,9 +185,6 @@ ImageBuffer alignFace(const ImageBuffer &src, const FaceLandmarks &landmarks,
     if (width <= 0 || height <= 0) {
         throw DecodeError("alignFace: output extents must be positive");
     }
-    if (static_cast<size_t>(width) > std::numeric_limits<size_t>::max() / height) {
-        throw DecodeError("alignFace: output size overflows");
-    }
     for (const QuadPoint &p : landmarks) {
         if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
             throw DecodeError("alignFace: landmark is non-finite");
@@ -208,8 +205,8 @@ ImageBuffer alignFace(const ImageBuffer &src, const FaceLandmarks &landmarks,
     out.channels = 3;
     out.width = width;
     out.height = height;
-    out.rowStride = static_cast<size_t>(width) * 3;
-    out.data.reset(new uint8_t[out.rowStride * static_cast<size_t>(height)]);
+    out.rowStride = sizeProduct(width, 3, "align face");
+    out.data.reset(new uint8_t[sizeProduct(out.rowStride, height, "align face")]);
 
     for (int32_t y = 0; y < height; ++y) {
         uint8_t *row = out.pixelAt(0, y);

@@ -193,10 +193,10 @@ std::vector<Segmentation> segmentYolo(
             static_cast<int32_t>(std::ceil(boxWidth)), 1, opts.maxMaskExtent);
         seg.height = std::clamp(
             static_cast<int32_t>(std::ceil(boxHeight)), 1, opts.maxMaskExtent);
-        seg.mask.resize(static_cast<size_t>(seg.width) *
-                        static_cast<size_t>(seg.height), 0);
+        seg.mask.resize(sizeProduct(seg.width, seg.height, "segment mask"), 0);
 
-        std::vector<float> probability(static_cast<size_t>(protoWidth) * protoHeight, 0.0f);
+        std::vector<float> probability(
+            sizeProduct(protoWidth, protoHeight, "segment prototype"), 0.0f);
         for (int32_t y = 0; y < protoHeight; ++y) {
             for (int32_t x = 0; x < protoWidth; ++x) {
                 float logit = 0.0f;

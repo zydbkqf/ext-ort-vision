@@ -38,7 +38,7 @@ gd_accessor_fn resolveAccessor() {
     if (g_resolved) {
         return g_accessor;
     }
-    g_resolved = true;
+    g_accessor = nullptr;
 
     zend_module_entry *gd = static_cast<zend_module_entry *>(
         zend_hash_str_find_ptr(&module_registry, GD_MODULE_NAME,
@@ -47,14 +47,19 @@ gd_accessor_fn resolveAccessor() {
         void *sym = resolveModuleSymbol(gd->handle, GD_ACCESSOR_SYMBOL);
         if (sym != nullptr) {
             g_accessor = reinterpret_cast<gd_accessor_fn>(sym);
-            return g_accessor;
         }
     }
 
-    void *sym = resolveGlobalSymbol(GD_ACCESSOR_SYMBOL);
-    if (sym != nullptr) {
-        g_accessor = reinterpret_cast<gd_accessor_fn>(sym);
+    if (g_accessor == nullptr) {
+        void *sym = resolveGlobalSymbol(GD_ACCESSOR_SYMBOL);
+        if (sym != nullptr) {
+            g_accessor = reinterpret_cast<gd_accessor_fn>(sym);
+        }
     }
+
+    /* A failed lookup is left unresolved so a later call retries; only a
+     * successful resolution is cached. */
+    g_resolved = (g_accessor != nullptr);
     return g_accessor;
 }
 

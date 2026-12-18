@@ -40,14 +40,14 @@ ARG_WITH("avif", "AVIF decode support", "no");
 if (!CHECK_LIB("libjpeg_a.lib;libjpeg.lib", "ort_vision", "")) {
 	ERROR("libjpeg (libjpeg-turbo) is required for JPEG decode");
 }
-CHECK_HEADER("jpeglib.h", "CFLAGS_ORT_VISION",
+CHECK_HEADER_ADD_INCLUDE("jpeglib.h", "CFLAGS_ORT_VISION",
 	PHP_PHP_BUILD + "\\include;" + php_usual_include_suspects);
 
 // --- Required: libpng (header lives in a versioned subdir) ------------------
 if (!CHECK_LIB("libpng_a.lib;libpng.lib", "ort_vision", "")) {
 	ERROR("libpng is required for PNG decode");
 }
-if (!CHECK_HEADER("png.h", "CFLAGS_ORT_VISION",
+if (!CHECK_HEADER_ADD_INCLUDE("png.h", "CFLAGS_ORT_VISION",
 	PHP_PHP_BUILD + "\\include\\libpng16;" +
 	PHP_PHP_BUILD + "\\include\\libpng15;" +
 	PHP_PHP_BUILD + "\\include\\libpng12;" +
@@ -56,10 +56,10 @@ if (!CHECK_HEADER("png.h", "CFLAGS_ORT_VISION",
 }
 
 // --- Required: zlib (pulled in by libpng; linked explicitly) ----------------
-if (!SETUP_ZLIB_LIB("ort_vision", "")) {
+if (!CHECK_LIB("zlib_a.lib;zlib.lib;zs.lib;z.lib", "ort_vision", "")) {
 	ERROR("zlib is required for PNG inflate");
 }
-CHECK_HEADER("zlib.h", "CFLAGS",
+CHECK_HEADER_ADD_INCLUDE("zlib.h", "CFLAGS",
 	PHP_PHP_BUILD + "\\include;" + php_usual_include_suspects);
 
 // --- Optional: WebP ---------------------------------------------------------
@@ -67,7 +67,7 @@ if (PHP_WEBP != "no") {
 	var webpInc = PHP_WEBP == "yes"
 		? PHP_PHP_BUILD + "\\include"
 		: PHP_WEBP + "\\include";
-	if (CHECK_HEADER("webp/decode.h", "CFLAGS_ORT_VISION",
+	if (CHECK_HEADER_ADD_INCLUDE("webp/decode.h", "CFLAGS_ORT_VISION",
 			webpInc + ";" + php_usual_include_suspects) &&
 		CHECK_LIB("libwebp_a.lib;libwebp.lib", "ort_vision", PHP_WEBP)) {
 		AC_DEFINE("HAVE_WEBP", 1, "Build with WebP decode support");
@@ -81,7 +81,7 @@ if (PHP_GIF != "no") {
 	var gifInc = PHP_GIF == "yes"
 		? PHP_PHP_BUILD + "\\include"
 		: PHP_GIF + "\\include";
-	if (CHECK_HEADER("gif_lib.h", "CFLAGS_ORT_VISION",
+	if (CHECK_HEADER_ADD_INCLUDE("gif_lib.h", "CFLAGS_ORT_VISION",
 			gifInc + ";" + php_usual_include_suspects) &&
 		CHECK_LIB("giflib_a.lib;giflib.lib;libgif.lib;gif.lib",
 			"ort_vision", PHP_GIF)) {
@@ -96,7 +96,7 @@ if (PHP_AVIF != "no") {
 	var avifInc = PHP_AVIF == "yes"
 		? PHP_PHP_BUILD + "\\include"
 		: PHP_AVIF + "\\include";
-	if (CHECK_HEADER("avif/avif.h", "CFLAGS_ORT_VISION",
+	if (CHECK_HEADER_ADD_INCLUDE("avif/avif.h", "CFLAGS_ORT_VISION",
 			avifInc + ";" + php_usual_include_suspects) &&
 		CHECK_LIB("avif_a.lib;avif.lib", "ort_vision", PHP_AVIF) &&
 		CHECK_LIB("aom_a.lib", "ort_vision", PHP_AVIF)) {
@@ -116,7 +116,7 @@ ADD_FLAG("CFLAGS_ORT_VISION",
 // The GD adapter reads PHP bundled GD internals behind this header.  When the
 // header is absent the file compiles a stub that reports unavailable; the
 // JPEG/PNG self-decode path must not depend on GD headers.
-if (CHECK_HEADER("gd.h", "CFLAGS_ORT_VISION",
+if (CHECK_HEADER_ADD_INCLUDE("gd.h", "CFLAGS_ORT_VISION",
 		PHP_PHP_BUILD + "\\include\\ext\\gd\\libgd;" +
 		configure_module_dirname + "\\..\\ext\\gd\\libgd;" +
 		php_usual_include_suspects)) {

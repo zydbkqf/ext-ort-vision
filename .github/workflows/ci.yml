@@ -270,11 +270,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev clang
+            pkg-config libjpeg-turbo8-dev libpng-dev zlib1g-dev clang \
+            libwebp-dev libgif-dev libavif-dev
 
       - name: Install macOS decode libraries
         if: runner.os == 'macOS'
-        run: brew install jpeg-turbo libpng pkg-config
+        run: brew install jpeg-turbo libpng pkg-config webp giflib libavif
 
       - name: Native decode and resize sanitizers
         run: bash tests/run-sanitizers.sh

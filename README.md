@@ -21,7 +21,8 @@ instead of failing at load time.
 - The `onnxruntime` core extension **≥ 0.5.17** (ABI v1 C table) loaded in the
   same PHP process; the vision module consumes its public ABI header at build
   time but does not link its binary. Older core releases without the C table
-  are rejected by the runtime ABI check.
+  are rejected by the runtime ABI check. The core installs through PIE or from
+  the prebuilt GitHub release ZIP; it is not published on PECL.
 - System decode libraries located through `pkg-config`:
 
   | Library | pkg-config | Minimum | Purpose |

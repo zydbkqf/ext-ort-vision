@@ -37,7 +37,8 @@
   },
   "measurement_scope": {
     "core_only": "Warm median is the ORT Session::run call only; decode/letterbox/NMS/DB/CTC are PHP GD or PHP arrays and are timed as separate cold stages.",
-    "core_plus_vision": "Warm median is the whole runner call: C++ preprocess/letterbox + ORT inference + C++ head decode/NMS/DB/CTC. It is not an inference-only number and must not be compared 1:1 with the core-only inference median."
+    "core_plus_vision": "Warm median is the whole runner call: C++ preprocess/letterbox + ORT inference + C++ head decode/NMS/DB/CTC. It is not an inference-only number and must not be compared 1:1 with the core-only inference median.",
+    "e2e_steady_state": "Fair same-scope comparison: one repetition runs the full chain from the already-decoded image (letterbox/preprocess + inference + head decode), sessions and file decode excluded. core_only repeats the hand-written GD/PHP chain; core_plus_vision repeats the three vision runners. This is the only column where the two stacks are compared 1:1."
   },
   "core_only": {
     "cpu": {
@@ -97,6 +98,16 @@
       }
     }
   },
+  "e2e_steady_state": {
+    "cpu": {
+      "core_only": { "e2e_chain_median_ms": 329.085, "e2e_chain_median_run1_ms": 342.679, "decode_once_ms": 37.099 },
+      "core_plus_vision": { "e2e_chain_median_ms": 162.760, "e2e_chain_median_run1_ms": 162.950, "decode_once_ms": 33.334 }
+    },
+    "openvino": {
+      "core_only": { "e2e_chain_median_ms": 301.213, "decode_once_ms": 49.209 },
+      "core_plus_vision": { "e2e_chain_median_ms": 119.042, "decode_once_ms": 33.513 }
+    }
+  },
   "parity": {
     "detections": 6,
     "detection_classes": "bus (cls 5) + 5 cars, matching core",
@@ -105,5 +116,5 @@
       { "text": "KSIS", "score": 0.671, "core_text": "K915", "matches_core": false, "note": "Second low-score strip diverges between stacks; recognition quality on small/low-contrast strips is not gated by this benchmark." }
     ]
   },
-  "repeatability": "A second run agreed within ~1.5 ms on every warm median; values above are the second run."
+  "repeatability": "A second run agreed within ~1.5 ms on every runner warm median; CPU e2e chain repeated at 342.68 -> 329.08 (core) and 162.95 -> 162.76 (vision). Values above are the second run where a repeat exists."
 }

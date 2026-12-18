@@ -150,9 +150,11 @@ names from `classId` on the application side.
 ## Measured benchmark (this VM)
 
 Both stacks were run on the same test VM, same fp32 weights, same 1280×1601
-street photo, 2 intra-op threads, 9-repeat warm median. The runner script is
-[`benchmarks/bench-yolo-ocr-vision.php`](../benchmarks/bench-yolo-ocr-vision.php);
-raw JSON:
+street photo, 2 intra-op threads, 9-repeat warm median. Scripts:
+[`bench-core-e2e.php`](../benchmarks/bench-core-e2e.php) and
+[`bench-vision-e2e.php`](../benchmarks/bench-vision-e2e.php) (same-scope
+end-to-end chain), [`bench-yolo-ocr-vision.php`](../benchmarks/bench-yolo-ocr-vision.php)
+(per-runner stages). Raw JSON:
 [`benchmarks/results/linux-nts-yolo-ocr-core-vs-vision.json`](../benchmarks/results/linux-nts-yolo-ocr-core-vs-vision.json).
 
 **Host / stack**
@@ -168,7 +170,37 @@ raw JSON:
 > VNNI/AMX). The numbers below are measured here only; do not compare them
 > against the SPR figures in `EXAMPLE-OPENVINO-YOLO-OCR.md`.
 
-**Warm medians (ms)**
+## End-to-end per image — steady state, same scope (the fair comparison)
+
+One repetition runs the full chain from the already-decoded photo: preprocess /
+letterbox + inference + head decode. File decode and session creation are
+excluded and listed separately. Core repeats the hand-written GD/PHP chain;
+vision repeats the three runners. This is the only table where the two stacks
+are compared 1:1.
+
+| Backend | Core only (GD/PHP chain) | Core + vision (runners) | Vision / core |
+| --- | ---: | ---: | ---: |
+| CPU | 329.08 ms/image | **162.76 ms/image** | 49% |
+| OpenVINO | 301.21 ms/image | **119.04 ms/image** | 40% |
+| Decode once (file → image) | 37.10 ms (GD) | 33.33 ms (native JPEG) | — |
+
+> On this VM the vision path is **faster end to end**, not merely more
+> convenient: it replaces the GD/PHP letterbox, NMS, DB connected-components
+> and CTC passes with C++. The EP inference underneath is the unchanged core
+> session — vision does not swap or recompile the model.
+
+## Other diagnostic scopes — not comparable across stacks
+
+The scripts also report per-stage medians, but the two stacks measure
+different things. Do **not** read a runner-bundle number against an
+inference-only number.
+
+| Scope | What it includes | Reported for |
+| --- | --- | --- |
+| Inference-only warm median | `Session::run` only; preprocess/decode stay in PHP | core only |
+| Runner-bundle warm median | C++ preprocess + same `Session::run` + C++ head decode / NMS / DB / CTC | vision only |
+
+Per-stage warm medians (ms):
 
 | Backend | Stack | YOLO | OCR det | OCR rec |
 | --- | --- | ---: | ---: | ---: |
@@ -177,13 +209,10 @@ raw JSON:
 | OpenVINO | core only — inference only | 45.70 | 21.01 | 6.81 |
 | OpenVINO | core + vision — runner bundle | 60.96 | 25.70 | 20.76 |
 
-**Scope caveat.** The two columns are not 1:1 comparable. The core-only
-median is the `Session::run` call alone; decode, letterbox, NMS, DB components
-and CTC run as PHP GD / PHP array passes. The vision median is the whole runner
-call — C++ preprocess/letterbox + the same core `Session::run` + C++ head
-decode/NMS/DB/CTC. The EP inference underneath is the unchanged core session;
-the runner bundle's extra time is the preprocess and head decode that core
-keeps in PHP.
+The vision runner number sits above the core inference number because it folds
+in the preprocess and head decode that core keeps outside the inference call.
+That bundled overhead is the PHP work the C++ layer replaces; it is not an
+inference regression.
 
 **Cold stage costs (CPU, ms)** show where the PHP work goes in core only:
 
@@ -209,10 +238,11 @@ on small/low-contrast strips is not gated by this benchmark.
 The core example's original box measured roughly 150 ms of PHP-side work per
 image (~103 ms GD decode/resize, ~29 ms PHP NMS, ~18 ms DB components and
 crops). That PHP looping is the work the vision layer moves into C++; session
-creation, EP selection and warm inference numbers are carried over unchanged.
-When timing a vision pipeline, use the same method as the core example —
-`hrtime(true)` per stage, warm medians over several repeats, and report the
-host CPU flags.
+creation, EP selection and the underlying inference are carried over
+unchanged. The same-scope end-to-end table above is the fair speed comparison;
+the per-stage medians are diagnostic breakdowns only. When timing a vision
+pipeline, use the same method as the core example — `hrtime(true)` per stage,
+warm medians over several repeats, and report the host CPU flags.
 
 ## Caveats
 

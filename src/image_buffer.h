@@ -39,6 +39,12 @@ struct ImageBuffer {
     void allocate(int32_t width, int32_t height, const DecodeLimits &limits,
                   const char *what);
 
+    /* Validate dimensions against the decode budget without allocating.  A
+     * decoder gates here after reading the container header but before the
+     * expensive pixel/coefficient allocation. */
+    static void checkLimits(int32_t width, int32_t height,
+                            const DecodeLimits &limits, const char *what);
+
     const uint8_t *pixelAt(int32_t x, int32_t y) const;
     uint8_t *pixelAt(int32_t x, int32_t y);
 };

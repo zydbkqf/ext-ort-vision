@@ -318,6 +318,25 @@ void trackerFreeObject(zend_object *object) {
     zend_object_std_dtor(&self->std);
 }
 
+zend_object *trackerCloneObject(zend_object *object) {
+    auto *source = trackerObjectFromZendObject(object);
+    zend_object *clone = trackerCreateObject(object->ce);
+    auto *target = trackerObjectFromZendObject(clone);
+    if (source->tracker != nullptr) {
+        try {
+            target->tracker = new ortv::Tracker(*source->tracker);
+        } catch (...) {
+            delete target->tracker;
+            target->tracker = nullptr;
+            convertCppException();
+        }
+    }
+    if (EG(exception) == nullptr) {
+        zend_objects_clone_members(clone, object);
+    }
+    return clone;
+}
+
 static zend_object *buildTextRegion(const ortv::TextRegion &region) {
     zend_object *object = regionCreateObject(text_region_ce);
     regionObjectFromZendObject(object)->region = new ortv::TextRegion(region);
@@ -537,6 +556,26 @@ bool floatBufferOk(const std::vector<int64_t> &shape, size_t byteLen,
     return true;
 }
 
+/* Overflow-safe product of all shape axes; rejects non-positive dims and a
+ * product that wraps size_t. */
+bool shapeElementCount(const std::vector<int64_t> &shape, size_t &elements,
+                       std::string &error) {
+    elements = 1;
+    for (int64_t dim : shape) {
+        if (dim <= 0) {
+            error = "head shape entries must be positive";
+            return false;
+        }
+        const size_t d = static_cast<size_t>(dim);
+        if (elements > std::numeric_limits<size_t>::max() / d) {
+            error = "head shape overflows";
+            return false;
+        }
+        elements *= d;
+    }
+    return true;
+}
+
 ortv::LetterboxGeo geoFromOptions(zval *options, int32_t modelW, int32_t modelH) {
     ortv::LetterboxGeo geo;
     geo.srcW = static_cast<int32_t>(optLong(options, "imageW", modelW));
@@ -622,7 +661,12 @@ bool parseRegionQuad(zval *region, std::array<ortv::QuadPoint, 4> &quad,
                      std::string &error) {
     if (region != nullptr && Z_TYPE_P(region) == IS_OBJECT &&
         Z_OBJCE_P(region) == text_region_ce) {
-        quad = regionObjectFromZendObject(Z_OBJ_P(region))->region->quad;
+        auto *inner = regionObjectFromZendObject(Z_OBJ_P(region));
+        if (inner->region == nullptr) {
+            error = "region object is empty";
+            return false;
+        }
+        quad = inner->region->quad;
         return true;
     }
     if (region == nullptr || Z_TYPE_P(region) != IS_ARRAY) {
@@ -962,10 +1006,11 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromBytes) {
     std::string error;
     if (!decodeIntoImage(&result, reinterpret_cast<const uint8_t *>(ZSTR_VAL(data)),
                          ZSTR_LEN(data), error)) {
+        zval_ptr_dtor(&result);
         throwDecodeError(error);
         RETURN_THROWS();
     }
-    RETURN_ZVAL(&result, 1, 0);
+    RETURN_ZVAL(&result, 0, 0);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Image, fromStream) {
@@ -1002,10 +1047,11 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromStream) {
     object_init_ex(&result, image_ce);
     std::string error;
     if (!decodeIntoImage(&result, staging.data(), staging.size(), error)) {
+        zval_ptr_dtor(&result);
         throwDecodeError(error);
         RETURN_THROWS();
     }
-    RETURN_ZVAL(&result, 1, 0);
+    RETURN_ZVAL(&result, 0, 0);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Image, fromGd) {
@@ -1025,11 +1071,12 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromGd) {
         ortv::decodeFromGd(gd_z, limits, *buffer);
     } catch (...) {
         delete buffer;
+        zval_ptr_dtor(&result);
         convertCppException();
         RETURN_THROWS();
     }
     self->buffer = buffer;
-    RETURN_ZVAL(&result, 1, 0);
+    RETURN_ZVAL(&result, 0, 0);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Image, fromImagick) {
@@ -1049,11 +1096,12 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromImagick) {
         ortv::decodeFromImagick(imagick_z, limits, *buffer);
     } catch (...) {
         delete buffer;
+        zval_ptr_dtor(&result);
         convertCppException();
         RETURN_THROWS();
     }
     self->buffer = buffer;
-    RETURN_ZVAL(&result, 1, 0);
+    RETURN_ZVAL(&result, 0, 0);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Image, width) {
@@ -1355,13 +1403,9 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, decodeRecognitionHead) {
         RETURN_THROWS();
     }
 
-    if (ZSTR_LEN(bytes) % sizeof(float) != 0) {
-        throwDecodeError("head byte size is not a whole number of float32");
-        RETURN_THROWS();
-    }
-    const size_t floats = ZSTR_LEN(bytes) / sizeof(float);
-    if (floats != static_cast<size_t>(steps) * static_cast<size_t>(classes)) {
-        throwDecodeError("head byte size does not match shape");
+    size_t floats = 0;
+    if (!floatBufferOk(shape, ZSTR_LEN(bytes), floats, error)) {
+        throwDecodeError(error);
         RETURN_THROWS();
     }
 
@@ -1441,13 +1485,9 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, decodeDbHead) {
         RETURN_THROWS();
     }
 
-    if (ZSTR_LEN(bytes) % sizeof(float) != 0) {
-        throwDecodeError("map byte size is not a whole number of float32");
-        RETURN_THROWS();
-    }
-    const size_t floats = ZSTR_LEN(bytes) / sizeof(float);
-    if (floats != static_cast<size_t>(height) * static_cast<size_t>(width)) {
-        throwDecodeError("map byte size does not match shape");
+    size_t floats = 0;
+    if (!floatBufferOk(shape, ZSTR_LEN(bytes), floats, error)) {
+        throwDecodeError(error);
         RETURN_THROWS();
     }
 
@@ -3197,7 +3237,12 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, detectLines) {
             throwDecodeError("DB map axes must be positive");
             RETURN_THROWS();
         }
-        if (head.size() != static_cast<size_t>(height) * static_cast<size_t>(width)) {
+        size_t elements = 0;
+        if (!shapeElementCount(shape, elements, err)) {
+            throwDecodeError(err);
+            RETURN_THROWS();
+        }
+        if (head.size() != elements) {
             throwDecodeError("map byte size does not match shape");
             RETURN_THROWS();
         }
@@ -3473,8 +3518,12 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
                     throwDecodeError("recognition head axes must be positive");
                     RETURN_THROWS();
                 }
-                if (head.size() !=
-                    static_cast<size_t>(steps) * static_cast<size_t>(classes)) {
+                size_t elements = 0;
+                if (!shapeElementCount(shape, elements, err)) {
+                    throwDecodeError(err);
+                    RETURN_THROWS();
+                }
+                if (head.size() != elements) {
                     throwDecodeError("head byte size does not match shape");
                     RETURN_THROWS();
                 }
@@ -3524,96 +3573,206 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextRegion, x1) {
-    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->x1);
+    auto *self = regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->region == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->region->x1);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextRegion, y1) {
-    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->y1);
+    auto *self = regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->region == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->region->y1);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextRegion, x2) {
-    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->x2);
+    auto *self = regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->region == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->region->x2);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextRegion, y2) {
-    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->y2);
+    auto *self = regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->region == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->region->y2);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextRegion, score) {
-    RETURN_DOUBLE(regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region->score);
+    auto *self = regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->region == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->region->score);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextRegion, quad) {
-    appendRegionQuad(return_value, *regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->region);
+    auto *self = regionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->region == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    appendRegionQuad(return_value, *self->region);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextLine, text) {
-    const auto &text = lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->line->text;
-    RETURN_STRINGL(text.c_str(), static_cast<int>(text.size()));
+    auto *self = lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->line == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_STRINGL(self->line->text.c_str(),
+                   static_cast<int>(self->line->text.size()));
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextLine, score) {
-    RETURN_DOUBLE(lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->line->score);
+    auto *self = lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->line == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->line->score);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextLine, rotation) {
-    RETURN_LONG(lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->line->rotation);
+    auto *self = lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->line == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_LONG(self->line->rotation);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_TextLine, box) {
-    RETURN_OBJ(buildTextRegion(lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->line->box));
+    auto *self = lineObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->line == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_OBJ(buildTextRegion(self->line->box));
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detection, x1) {
-    RETURN_DOUBLE(detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->x1);
+    auto *self = detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->det == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->det->x1);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detection, y1) {
-    RETURN_DOUBLE(detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->y1);
+    auto *self = detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->det == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->det->y1);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detection, x2) {
-    RETURN_DOUBLE(detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->x2);
+    auto *self = detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->det == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->det->x2);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detection, y2) {
-    RETURN_DOUBLE(detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->y2);
+    auto *self = detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->det == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->det->y2);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detection, score) {
-    RETURN_DOUBLE(detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->score);
+    auto *self = detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->det == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_DOUBLE(self->det->score);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detection, classId) {
-    RETURN_LONG(detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->classId);
+    auto *self = detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->det == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_LONG(self->det->classId);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_Detection, className) {
-    const auto &name = detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->det->className;
-    if (name.empty()) {
+    auto *self = detectionObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->det == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    if (self->det->className.empty()) {
         RETURN_NULL();
     }
-    RETURN_STRINGL(name.c_str(), static_cast<int>(name.size()));
+    RETURN_STRINGL(self->det->className.c_str(),
+                   static_cast<int>(self->det->className.size()));
 }
 
 PHP_METHOD(OnnxRuntime_Vision_DetectionResult, imageWidth) {
-    RETURN_LONG(resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->result->imageW);
+    auto *self = resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->result == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_LONG(self->result->imageW);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_DetectionResult, imageHeight) {
-    RETURN_LONG(resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->result->imageH);
+    auto *self = resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->result == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_LONG(self->result->imageH);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_DetectionResult, modelWidth) {
-    RETURN_LONG(resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->result->modelW);
+    auto *self = resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->result == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_LONG(self->result->modelW);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_DetectionResult, modelHeight) {
-    RETURN_LONG(resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->result->modelH);
+    auto *self = resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->result == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    RETURN_LONG(self->result->modelH);
 }
 
 PHP_METHOD(OnnxRuntime_Vision_DetectionResult, detections) {
-    appendDetections(return_value, *resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS))->result);
+    auto *self = resultObjectFromZendObject(Z_OBJ_P(ZEND_THIS));
+    if (self->result == nullptr) {
+        throwDecodeError("object is empty");
+        RETURN_THROWS();
+    }
+    appendDetections(return_value, *self->result);
 }
 
 static bool parseTrackedBox(zval *zv, ortv::TrackedBox &out, std::string &error) {
@@ -3648,6 +3807,10 @@ static bool parseTrackedBox(zval *zv, ortv::TrackedBox &out, std::string &error)
     zval *x0 = find("x0"), *y0 = find("y0");
     if (x1 == nullptr || y1 == nullptr || x2 == nullptr || y2 == nullptr) {
         if (x0 != nullptr && y0 != nullptr && x1 != nullptr && y1 != nullptr) {
+            // x0/y0 are the top-left and x1/y1 the bottom-right; move the old
+            // x1/y1 to x2/y2 before overwriting x1/y1 with x0/y0.
+            x2 = x1;
+            y2 = y1;
             x1 = x0;
             y1 = y0;
         } else {
@@ -4195,6 +4358,7 @@ PHP_MINIT_FUNCTION(ort_vision) {
                 sizeof(tracker_handlers));
     tracker_handlers.offset = offsetof(ortv::zend::TrackerObject, std);
     tracker_handlers.free_obj = trackerFreeObject;
+    tracker_handlers.clone_obj = trackerCloneObject;
     tracker_ce->create_object = trackerCreateObject;
 
     return SUCCESS;

@@ -92,6 +92,13 @@ int jpegSessionRun(JpegSession *sess, const uint8_t *bytes, size_t length,
         throw DecodeError("CMYK / YCCK JPEG is not supported by v1");
     }
 
+    /* Gate the budget before jpeg_start_decompress: a progressive JPEG allocates
+     * the full coefficient virtual array there, before any pixel row is staged. */
+    ImageBuffer::checkLimits(
+        static_cast<int32_t>(sess->cinfo.image_width),
+        static_cast<int32_t>(sess->cinfo.image_height),
+        limits, "JPEG");
+
     orientation = 1;
     for (jpeg_marker_struct *marker = sess->cinfo.marker_list;
          marker != nullptr; marker = marker->next) {

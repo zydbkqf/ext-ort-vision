@@ -153,6 +153,8 @@
   <file name="tests/069-gif-oversize.phpt" role="test"/>
   <file name="tests/070-gif-interlace.phpt" role="test"/>
   <file name="tests/071-gif-transparent-index.phpt" role="test"/>
+  <file name="tests/072-empty-objects-and-tracker-clone.phpt" role="test"/>
+  <file name="tests/073-head-shape-overflow.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -176,6 +178,7 @@
    <file name="tests/fixtures/odd-size.png" role="test"/>
    <file name="tests/fixtures/oversized-pixels.png" role="test"/>
    <file name="tests/fixtures/oversized.png" role="test"/>
+   <file name="tests/fixtures/oversized.jpg" role="test"/>
    <file name="tests/fixtures/palette.png" role="test"/>
    <file name="tests/fixtures/palette.gif" role="test"/>
    <file name="tests/fixtures/palette-offset.gif" role="test"/>

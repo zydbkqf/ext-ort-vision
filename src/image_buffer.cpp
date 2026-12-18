@@ -8,8 +8,8 @@
 
 namespace ortv {
 
-void ImageBuffer::allocate(int32_t w, int32_t h, const DecodeLimits &limits,
-                           const char *what) {
+void ImageBuffer::checkLimits(int32_t w, int32_t h, const DecodeLimits &limits,
+                              const char *what) {
     if (w <= 0 || h <= 0) {
         throw DecodeError(std::string(what) + ": image has non-positive size");
     }
@@ -27,10 +27,18 @@ void ImageBuffer::allocate(int32_t w, int32_t h, const DecodeLimits &limits,
         throw DecodeError(std::string(what) + ": image exceeds " +
                           std::to_string(limits.maxPixels) + " pixels");
     }
-    if (sw > std::numeric_limits<size_t>::max() / channels) {
+}
+
+void ImageBuffer::allocate(int32_t w, int32_t h, const DecodeLimits &limits,
+                           const char *what) {
+    checkLimits(w, h, limits, what);
+    const size_t sw = static_cast<size_t>(w);
+    const size_t sh = static_cast<size_t>(h);
+    const size_t ch = static_cast<size_t>(channels);
+    if (sw > std::numeric_limits<size_t>::max() / ch) {
         throw DecodeError(std::string(what) + ": row stride overflows size_t");
     }
-    const size_t stride = sw * channels;
+    const size_t stride = sw * ch;
     if (stride > std::numeric_limits<size_t>::max() / sh) {
         throw DecodeError(std::string(what) + ": pixel buffer overflows size_t");
     }

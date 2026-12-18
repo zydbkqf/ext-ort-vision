@@ -36,7 +36,24 @@ try {
     echo 'other=err', "\n";
 }
 
-// Plain arrays remain accepted.
+// Plain arrays remain accepted, but coordinates/score/classId are still
+// finite and bounded: NaN/Inf coordinates, a degenerate box, an out-of-range
+// score, or a classId beyond int32 are rejected.
+foreach ([
+    ['x1' => NAN, 'y1' => 10, 'x2' => 50, 'y2' => 50],
+    ['x1' => 10, 'y1' => 10, 'x2' => 5, 'y2' => 50],
+    ['x1' => 10, 'y1' => 10, 'x2' => 50, 'y2' => 50, 'score' => NAN],
+    ['x1' => 10, 'y1' => 10, 'x2' => 50, 'y2' => 50, 'score' => 2.0],
+    ['x1' => 10, 'y1' => 10, 'x2' => 50, 'y2' => 50, 'classId' => 2147483648],
+] as $bad) {
+    try {
+        $tracker->update([$bad]);
+        echo 'box=ok', "\n";
+    } catch (Throwable $e) {
+        echo 'box=err', "\n";
+    }
+}
+
 $r1 = $tracker->update([
     ['x1' => 10, 'y1' => 10, 'x2' => 50, 'y2' => 50, 'classId' => 0, 'className' => 'A'],
 ]);
@@ -74,6 +91,11 @@ construct=err
 construct=err
 obj=err
 other=err
+box=err
+box=err
+box=err
+box=err
+box=err
 array=ok id=1
 same=id1
 cross=count1 id=2

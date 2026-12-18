@@ -131,9 +131,11 @@ void decodeGif(const uint8_t *bytes, size_t length,
         }
 
         const GifImageDesc &frame = gif->Image;
-        if (frame.Width <= 0 || frame.Height <= 0) {
-            throw DecodeError("GIF: invalid frame size");
-        }
+        /* A frame descriptor need not match the logical canvas; gate its own
+         * dimension and pixel budget before allocating per-frame row storage. */
+        ImageBuffer::checkLimits(static_cast<int32_t>(frame.Width),
+                                 static_cast<int32_t>(frame.Height), limits,
+                                 "GIF frame");
         ColorMapObject *colormap =
             frame.ColorMap != nullptr ? frame.ColorMap : gif->SColorMap;
         if (colormap == nullptr || colormap->ColorCount <= 0) {

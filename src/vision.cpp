@@ -1439,6 +1439,12 @@ PHP_METHOD(OnnxRuntime_Vision_Detector, resizeRgb) {
         RETURN_THROWS();
     }
 
+    if (w < kModelDimMin || w > kModelDimMax ||
+        h < kModelDimMin || h > kModelDimMax) {
+        throwDecodeError("resize: target dimension must be in [1, 4096]");
+        RETURN_THROWS();
+    }
+
     try {
         ortv::ImageBuffer out = ortv::resizeRgb(
             *self->buffer, static_cast<int32_t>(w), static_cast<int32_t>(h));

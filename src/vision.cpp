@@ -2050,31 +2050,15 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embedImages) {
         }
     }
 
-    std::vector<std::vector<float>> samples;
+    const size_t total = Z_ARRVAL_P(images_z)->nNumOfElements;
     const size_t sampleFloats = static_cast<size_t>(modelW) * modelH * 3;
-    samples.reserve(Z_ARRVAL_P(images_z)->nNumOfElements);
 
+    std::vector<zval *> imagePtrs;
+    imagePtrs.reserve(total);
     try {
         zval *imageZ;
         ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(images_z), imageZ) {
-            if (Z_TYPE_P(imageZ) != IS_OBJECT ||
-                Z_OBJCE_P(imageZ) != image_ce) {
-                throwDecodeError("embedImages expects an array of Image objects");
-                RETURN_THROWS();
-            }
-            auto *self = imageObjectFromZendObject(Z_OBJ_P(imageZ));
-            if (self->buffer == nullptr) {
-                throwDecodeError("image is not decoded");
-                RETURN_THROWS();
-            }
-            ortv::ImageBuffer resized =
-                ortv::resizeRgb(*self->buffer, modelW, modelH);
-            ortv::WarpTensor tensor = ortv::flattenRgb(resized, norm);
-            if (tensor.data.size() != sampleFloats) {
-                throwDecodeError("preprocessed sample size disagrees with model input");
-                RETURN_THROWS();
-            }
-            samples.push_back(std::move(tensor.data));
+            imagePtrs.push_back(imageZ);
         }
         ZEND_HASH_FOREACH_END();
     } catch (...) {
@@ -2082,7 +2066,6 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embedImages) {
         RETURN_THROWS();
     }
 
-    const size_t total = samples.size();
     size_t offset = 0;
     try {
         while (offset < total) {
@@ -2092,8 +2075,25 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embedImages) {
             std::vector<float> batch;
             batch.reserve(static_cast<size_t>(count) * sampleFloats);
             for (int32_t i = 0; i < count; ++i) {
-                const std::vector<float> &one = samples[offset + i];
-                batch.insert(batch.end(), one.begin(), one.end());
+                zval *imageZ = imagePtrs[offset + i];
+                if (Z_TYPE_P(imageZ) != IS_OBJECT ||
+                    Z_OBJCE_P(imageZ) != image_ce) {
+                    throwDecodeError("embedImages expects an array of Image objects");
+                    RETURN_THROWS();
+                }
+                auto *self = imageObjectFromZendObject(Z_OBJ_P(imageZ));
+                if (self->buffer == nullptr) {
+                    throwDecodeError("image is not decoded");
+                    RETURN_THROWS();
+                }
+                ortv::ImageBuffer resized =
+                    ortv::resizeRgb(*self->buffer, modelW, modelH);
+                ortv::WarpTensor tensor = ortv::flattenRgb(resized, norm);
+                if (tensor.data.size() != sampleFloats) {
+                    throwDecodeError("preprocessed sample size disagrees with model input");
+                    RETURN_THROWS();
+                }
+                batch.insert(batch.end(), tensor.data.begin(), tensor.data.end());
             }
 
             std::vector<float> head;
@@ -2417,26 +2417,14 @@ PHP_METHOD(OnnxRuntime_Vision_Document, detectMaskSession) {
         std::string err;
         ortv::LetterboxGeo geo;
 
-        const bool normalized = !norm.mean.empty() || !norm.stdDev.empty();
-        if (normalized) {
-            ortv::LetterboxCanvas canvas =
-                ortv::letterboxBuffer(*self->buffer, modelW, modelH, pad);
-            ortv::WarpTensor tensor = ortv::flattenRgb(canvas.buffer, norm);
-            geo = canvas.geo;
-            if (!runSessionHead(session_z, tensor.data, tensor.height, tensor.width,
-                                head, shape, err)) {
-                throwDecodeError(err);
-                RETURN_THROWS();
-            }
-        } else {
-            ortv::ModelInput input =
-                ortv::letterboxRgb(*self->buffer, modelW, modelH, pad);
-            geo = input.geo;
-            if (!runSessionHead(session_z, input.data, input.height, input.width,
-                                head, shape, err)) {
-                throwDecodeError(err);
-                RETURN_THROWS();
-            }
+        ortv::LetterboxCanvas canvas =
+            ortv::letterboxBuffer(*self->buffer, modelW, modelH, pad);
+        ortv::WarpTensor tensor = ortv::flattenRgb(canvas.buffer, norm);
+        geo = canvas.geo;
+        if (!runSessionHead(session_z, tensor.data, tensor.height, tensor.width,
+                            head, shape, err)) {
+            throwDecodeError(err);
+            RETURN_THROWS();
         }
 
         std::optional<ortv::DocumentResult> r =
@@ -3630,6 +3618,10 @@ PHP_METHOD(OnnxRuntime_Vision_DetectionResult, detections) {
 
 static bool parseTrackedBox(zval *zv, ortv::TrackedBox &out, std::string &error) {
     if (Z_TYPE_P(zv) == IS_OBJECT) {
+        if (Z_OBJCE_P(zv) != detection_ce) {
+            error = "detection must be a Detection object or an array";
+            return false;
+        }
         auto *obj = detectionObjectFromZendObject(Z_OBJ_P(zv));
         if (obj->det == nullptr) {
             error = "detection object is empty";
@@ -3693,6 +3685,19 @@ PHP_METHOD(OnnxRuntime_Vision_Tracker, __construct) {
         if (zval *v = zend_hash_str_find(ht, "maxAge", sizeof("maxAge") - 1)) {
             opts.maxAge = static_cast<int32_t>(zval_get_long(v));
         }
+        if (zval *v = zend_hash_str_find(ht, "requireSameClass",
+                                          sizeof("requireSameClass") - 1)) {
+            opts.requireSameClass = zend_is_true(v);
+        }
+    }
+    if (!std::isfinite(opts.iouThreshold) || opts.iouThreshold < 0.0f ||
+        opts.iouThreshold > 1.0f) {
+        throwDecodeError("iouThreshold must be finite and in [0, 1]");
+        RETURN_THROWS();
+    }
+    if (opts.maxAge < 0) {
+        throwDecodeError("maxAge must be non-negative");
+        RETURN_THROWS();
     }
     self->tracker = new ortv::Tracker(opts);
 }

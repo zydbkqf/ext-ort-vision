@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include <gif_lib.h>
 
@@ -37,8 +38,7 @@ int gifRead(GifFileType *gif, GifByteType *out, int requested) {
     return avail;
 }
 
-/* Releases the GifFileType and the Slurp-allocated SavedImages on unwind;
- * giflib owns those buffers after DGifSlurp. */
+/* Releases the GifFileType on unwind; the low-level API owns no SavedImages. */
 struct GifGuard {
     GifFileType *gif;
 
@@ -53,6 +53,25 @@ struct GifGuard {
     GifGuard &operator=(const GifGuard &) = delete;
 };
 
+/* Consume the remaining blocks of an extension record.  Returns the first
+ * data block's transparent color index for a graphics control extension, or
+ * NO_TRANSPARENT_COLOR for anything else. */
+int skipExtension(GifFileType *gif, int extCode) {
+    int transparent = NO_TRANSPARENT_COLOR;
+    GifByteType *block = nullptr;
+    if (DGifGetExtension(gif, &extCode, &block) != GIF_OK) {
+        return transparent;
+    }
+    if (extCode == GRAPHICS_EXT_FUNC_CODE && block != nullptr &&
+        block[0] != 0 && (block[0] & 0x01) != 0) {
+        transparent = block[3];
+    }
+    while (DGifGetExtensionNext(gif, &block) == GIF_OK && block != nullptr) {
+        /* consume remaining sub-blocks */
+    }
+    return transparent;
+}
+
 }  // namespace
 
 void decodeGif(const uint8_t *bytes, size_t length,
@@ -65,49 +84,97 @@ void decodeGif(const uint8_t *bytes, size_t length,
     }
     GifGuard guard{gif};
 
-    if (DGifSlurp(gif) != GIF_OK) {
-        throw DecodeError("GIF: decode failed");
-    }
-    if (gif->ImageCount < 1) {
-        throw DecodeError("GIF: no image frame");
-    }
+    /* Budget gate on the logical canvas before any LZW pixel decode.  The
+     * first frame may be a sub-rectangle offset inside this canvas; the
+     * buffer is sized to the full logical screen. */
+    const int32_t canvasW = gif->SWidth;
+    const int32_t canvasH = gif->SHeight;
+    out.allocate(canvasW, canvasH, limits, "GIF");
 
-    SavedImage *frame = &gif->SavedImages[0];
-    const int32_t width = frame->ImageDesc.Width;
-    const int32_t height = frame->ImageDesc.Height;
-    ColorMapObject *colormap =
-        frame->ImageDesc.ColorMap != nullptr ? frame->ImageDesc.ColorMap
-                                            : gif->SColorMap;
-    if (colormap == nullptr || colormap->ColorCount <= 0) {
-        throw DecodeError("GIF: no colormap");
+    uint8_t bgR = 0, bgG = 0, bgB = 0;
+    if (gif->SColorMap != nullptr &&
+        gif->SBackGroundColor >= 0 &&
+        gif->SBackGroundColor < gif->SColorMap->ColorCount) {
+        const GifColorType &bg =
+            gif->SColorMap->Colors[gif->SBackGroundColor];
+        bgR = bg.Red;
+        bgG = bg.Green;
+        bgB = bg.Blue;
     }
-
-    out.allocate(width, height, limits, "GIF");
-
-    GraphicsControlBlock gcb;
-    int transparent = NO_TRANSPARENT_COLOR;
-    if (DGifSavedExtensionToGCB(gif, 0, &gcb) == GIF_OK) {
-        transparent = gcb.TransparentColor;
-    }
-
-    const GifByteType *raster = frame->RasterBits;
-    for (int32_t y = 0; y < height; ++y) {
-        const size_t row = static_cast<size_t>(y) * static_cast<size_t>(width);
-        for (int32_t x = 0; x < width; ++x) {
-            const int index = raster[row + static_cast<size_t>(x)];
-            if (index < 0 || index >= colormap->ColorCount) {
-                throw DecodeError("GIF: colormap index out of range");
-            }
+    for (int32_t y = 0; y < canvasH; ++y) {
+        for (int32_t x = 0; x < canvasW; ++x) {
             uint8_t *dst = out.pixelAt(x, y);
-            if (transparent != NO_TRANSPARENT_COLOR && index == transparent) {
-                dst[0] = dst[1] = dst[2] = 0;
-            } else {
-                const GifColorType &c = colormap->Colors[index];
-                dst[0] = c.Red;
-                dst[1] = c.Green;
-                dst[2] = c.Blue;
+            dst[0] = bgR;
+            dst[1] = bgG;
+            dst[2] = bgB;
+        }
+    }
+
+    int transparent = NO_TRANSPARENT_COLOR;
+    bool gotFrame = false;
+
+    GifRecordType record;
+    while (DGifGetRecordType(gif, &record) == GIF_OK) {
+        if (record == TERMINATE_RECORD_TYPE) {
+            break;
+        }
+        if (record == EXTENSION_RECORD_TYPE) {
+            transparent = skipExtension(gif, 0);
+            continue;
+        }
+        if (record != IMAGE_DESC_RECORD_TYPE) {
+            continue;
+        }
+        if (DGifGetImageDesc(gif) != GIF_OK) {
+            throw DecodeError("GIF: bad image descriptor");
+        }
+
+        const GifImageDesc &frame = gif->Image;
+        if (frame.Width <= 0 || frame.Height <= 0) {
+            throw DecodeError("GIF: invalid frame size");
+        }
+        ColorMapObject *colormap =
+            frame.ColorMap != nullptr ? frame.ColorMap : gif->SColorMap;
+        if (colormap == nullptr || colormap->ColorCount <= 0) {
+            throw DecodeError("GIF: no colormap");
+        }
+
+        std::vector<GifPixelType> row(static_cast<size_t>(frame.Width));
+        for (int32_t fy = 0; fy < frame.Height; ++fy) {
+            if (DGifGetLine(gif, row.data(), frame.Width) != GIF_OK) {
+                throw DecodeError("GIF: pixel decode failed");
+            }
+            const int32_t dy = frame.Top + fy;
+            if (dy < 0 || dy >= canvasH) {
+                continue;
+            }
+            for (int32_t fx = 0; fx < frame.Width; ++fx) {
+                const int32_t dx = frame.Left + fx;
+                if (dx < 0 || dx >= canvasW) {
+                    continue;
+                }
+                const int index = row[static_cast<size_t>(fx)];
+                if (index < 0 || index >= colormap->ColorCount) {
+                    throw DecodeError("GIF: colormap index out of range");
+                }
+                uint8_t *dst = out.pixelAt(dx, dy);
+                if (transparent != NO_TRANSPARENT_COLOR &&
+                    index == transparent) {
+                    dst[0] = dst[1] = dst[2] = 0;
+                } else {
+                    const GifColorType &c = colormap->Colors[index];
+                    dst[0] = c.Red;
+                    dst[1] = c.Green;
+                    dst[2] = c.Blue;
+                }
             }
         }
+        gotFrame = true;
+        break;  // first frame only; remaining animation is not decoded
+    }
+
+    if (!gotFrame) {
+        throw DecodeError("GIF: no image frame");
     }
 }
 

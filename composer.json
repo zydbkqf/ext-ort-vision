@@ -1,7 +1,7 @@
 {
     "name": "zydbkqf/ext-ort-vision",
     "type": "php-ext",
-    "description": "Vision preprocessing and detection adapter for the ONNX Runtime PHP extension: JPEG/PNG/WebP/GIF/AVIF decode, letterbox resize, YOLO head decode and NMS on top of ext-onnxruntime.",
+    "description": "Vision preprocessing and model-head adapters for the ONNX Runtime PHP extension: JPEG/PNG/WebP/GIF/AVIF decode, YOLO/face/pose/segmentation/classifier/OCR/embedding runners and a cross-frame tracker on top of ext-onnxruntime.",
     "keywords": [
         "onnx",
         "onnxruntime",
@@ -37,7 +37,8 @@
         "support-nts": true,
         "os-families": [
             "linux",
-            "darwin"
+            "darwin",
+            "windows"
         ],
         "download-url-method": [
             "pre-packaged-binary",

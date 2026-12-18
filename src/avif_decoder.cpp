@@ -79,14 +79,23 @@ void decodeAvif(const uint8_t *bytes, size_t length,
     if (res != AVIF_RESULT_OK) {
         throw DecodeError(std::string("AVIF: ") + avifResultToString(res));
     }
+
+    /* The outer container pre-populates width/height before AV1 decode; gate
+     * the pixel budget here so an oversized payload fails before the expensive
+     * NextImage decode. */
+    const avifImage *meta = decoder->image;
+    if (meta == nullptr || meta->width == 0 || meta->height == 0) {
+        throw DecodeError("AVIF: invalid image size");
+    }
+    out.allocate(static_cast<int32_t>(meta->width),
+                 static_cast<int32_t>(meta->height), limits, "AVIF");
+
     res = avifDecoderNextImage(decoder);
     if (res != AVIF_RESULT_OK) {
         throw DecodeError(std::string("AVIF: ") + avifResultToString(res));
     }
 
     const avifImage *image = decoder->image;
-    out.allocate(static_cast<int32_t>(image->width),
-                 static_cast<int32_t>(image->height), limits, "AVIF");
 
     avifRGBImage rgb;
     avifRGBImageSetDefaults(&rgb, image);

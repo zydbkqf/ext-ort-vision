@@ -38,6 +38,9 @@ struct TrackerOptions {
     float iouThreshold = 0.3f;
     /* Consecutive misses after which a track is dropped. */
     int32_t maxAge = 2;
+    /* Only match detections to tracks carrying the same classId.  Set false to
+     * allow cross-class association. */
+    bool requireSameClass = true;
 };
 
 class Tracker {
@@ -68,6 +71,10 @@ public:
         for (int32_t i = 0; i < n; ++i) {
             for (int32_t j = 0; j < m; ++j) {
                 if (!tracks_[j].active) continue;
+                if (opts_.requireSameClass &&
+                    detections[i].classId != tracks_[j].box.classId) {
+                    continue;
+                }
                 const float iou = boxIou(detections[i], tracks_[j].box);
                 if (iou >= opts_.iouThreshold) {
                     pairs.push_back({iou, i, j});
@@ -75,7 +82,9 @@ public:
             }
         }
         std::sort(pairs.begin(), pairs.end(), [](const Pair &a, const Pair &b) {
-            return a.iou > b.iou;
+            if (a.iou != b.iou) return a.iou > b.iou;
+            if (a.det != b.det) return a.det < b.det;
+            return a.track < b.track;
         });
 
         for (const Pair &p : pairs) {

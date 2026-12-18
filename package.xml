@@ -6,8 +6,8 @@
  xsi:schemaLocation="http://pear.php.net/dtd/tasks-1.0 http://pear.php.net/dtd/tasks-1.0.xsd http://pear.php.net/dtd/package-2.0 http://pear.php.net/dtd/package-2.0.xsd">
  <name>ort_vision</name>
  <channel>pecl.php.net</channel>
- <summary>Vision decode, letterbox preprocessing and YOLO detection adapter for the ONNX Runtime PHP extension</summary>
- <description>Zend C++ satellite extension that decodes JPEG/PNG images into an owned RGB buffer, applies letterbox resize and NCHW normalisation, runs inference through the ext-onnxruntime core ABI, and decodes the YOLO head with class-aware NMS and inverse letterbox coordinate mapping. The GD input adapter is compiled in and resolves its accessor symbol lazily at runtime; when GD is absent it reports unavailable, and the JPEG/PNG decode path never depends on it.</description>
+ <summary>Vision preprocessing and model-head adapters for the ONNX Runtime PHP extension: image decode, YOLO/face/pose/segmentation/classifier/OCR/embedding runners and a cross-frame tracker on top of ext-onnxruntime</summary>
+ <description>Zend C++ satellite extension built on the ext-onnxruntime core ABI. It decodes JPEG/PNG/WebP/GIF/AVIF into an owned RGB buffer, applies letterbox/resize and NCHW normalisation, runs inference through the core session bridge, and decodes the model heads: YOLO detection with class-aware NMS, PP-OCR detection/recognition, BlazeFace detection, MoveNet pose, YOLOv8-seg masks, ImageNet classification, image embeddings, face recognition alignment, document quad/mask, and a greedy IoU cross-frame tracker. Optional GD/Imagick input adapters resolve their accessor symbols lazily at runtime; the native JPEG/PNG/WebP/GIF/AVIF decode path never depends on them.</description>
  <lead>
   <name>Denis Cheung</name>
   <user>denischeung</user>
@@ -24,7 +24,7 @@
   <api>beta</api>
  </stability>
  <license uri="https://opensource.org/licenses/MIT">MIT</license>
-<notes>0.1.1 is the first vision adapter release on top of ext-onnxruntime. It ships the Image decoder (JPEG/PNG, stream and optional GD input), the letterbox preprocessing into a normalised NCHW float32 buffer, the core ABI inference bridge, and the YOLOv11n head decode (class-aware NMS, inverse letterbox mapping, DetectionResult value objects). EXIF orientation (JPEG APP1 and PNG eXIf) is applied at decode time; 16-bit PNG reduces to the high byte; alpha flattens onto black; CMYK JPEG and oversized pixel/byte budgets are rejected. The real YOLO model fixture and natural-photo sample are not packaged; the PHPTs skip when they are absent.</notes>
+<notes>Vision adapter on top of ext-onnxruntime >= 0.5.17 (ABI v1 C table). Image decode covers JPEG, PNG, WebP, GIF and AVIF (first frame only), with EXIF orientation applied at decode time and pixel/byte budgets gated before pixel allocation. Runners: YOLOv8/v10/v11 detection with class-aware NMS, PP-OCRv4/v5/v6 DB detection and CTC recognition, BlazeFace detection, MoveNet pose, YOLOv8-seg masks, ImageNet classification, image embeddings, 5-point face recognition alignment, document quad/mask, and a greedy IoU cross-frame tracker. GD/Imagick adapters are optional and resolve their symbols lazily; real model fixtures and natural-photo samples are not packaged, and the PHPTs skip when they are absent.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -147,6 +147,10 @@
   <file name="tests/063-document-mask-real.phpt" role="test"/>
   <file name="tests/064-classifier-mobilenetv2-real.phpt" role="test"/>
   <file name="tests/065-tracker-association.phpt" role="test"/>
+  <file name="tests/066-tracker-input-validation.phpt" role="test"/>
+  <file name="tests/067-document-mask-scale.phpt" role="test"/>
+  <file name="tests/068-gif-offset.phpt" role="test"/>
+  <file name="tests/069-gif-oversize.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -171,6 +175,8 @@
    <file name="tests/fixtures/oversized.png" role="test"/>
    <file name="tests/fixtures/palette.png" role="test"/>
    <file name="tests/fixtures/palette.gif" role="test"/>
+   <file name="tests/fixtures/palette-offset.gif" role="test"/>
+   <file name="tests/fixtures/oversized.gif" role="test"/>
    <file name="tests/fixtures/palette.webp" role="test"/>
    <file name="tests/fixtures/palette.avif" role="test"/>
    <file name="tests/fixtures/embed_mean.onnx" role="test"/>
@@ -220,7 +226,7 @@
    </pearinstaller>
    <extension>
     <name>onnxruntime</name>
-    <min>0.4.0</min>
+    <min>0.5.17</min>
    </extension>
   </required>
  </dependencies>

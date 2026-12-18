@@ -85,10 +85,13 @@ def lzw_sub_blocks(data):
 
 
 def encode_gif(width, height, pixels, palette, interlace=False,
-               transparent_index=None, left=0, top=0, comment=None):
+               transparent_index=None, left=0, top=0, comment=None,
+               frame_width=None, frame_height=None):
     n_colors = len(palette)
     gct_entries, gct_bits = gct_size(n_colors)
     min_code_size = max(2, math.ceil(math.log2(n_colors)))
+    frame_width = frame_width if frame_width is not None else width
+    frame_height = frame_height if frame_height is not None else height
 
     packed_lsd = 0x80 | gct_bits
     bg = 0
@@ -113,7 +116,7 @@ def encode_gif(width, height, pixels, palette, interlace=False,
     packed_img = (0x40 if interlace else 0x00)
     out += bytes([0x2C])
     out += struct.pack("<HH", left, top)
-    out += struct.pack("<HH", width, height)
+    out += struct.pack("<HH", frame_width, frame_height)
     out += bytes([packed_img, min_code_size])
     out += lzw_sub_blocks(lzw_encode(pixels, min_code_size))
     out += bytes([0x3B])
@@ -154,7 +157,18 @@ def write_transparent():
     (BASE / "transparent-kept.gif").write_bytes(kept)
 
 
+def write_oversize_frame():
+    # Small logical canvas, but the first frame descriptor claims a width
+    # beyond the dimension budget; the per-frame gate must reject it before
+    # any row buffer is allocated.
+    palette = [PALETTE[0], PALETTE[1]]
+    pixels = [0, 0, 0, 0]
+    gif = encode_gif(4, 4, pixels, palette, frame_width=20000, frame_height=1)
+    (BASE / "oversized-frame.gif").write_bytes(gif)
+
+
 if __name__ == "__main__":
     write_interlace_band()
     write_transparent()
-    print("wrote interlace-band.gif, transparent.gif, transparent-kept.gif")
+    write_oversize_frame()
+    print("wrote interlace-band.gif, transparent.gif, transparent-kept.gif, oversized-frame.gif")

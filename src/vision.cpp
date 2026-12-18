@@ -537,7 +537,7 @@ bool parseDetectorOptions(zval *zv, DetectorOptions &opts, std::string &error) {
 
     auto bounded = [&](const char *key, zval *v, int32_t def, int32_t lo,
                        int32_t hi, int32_t &out) -> bool {
-        const long lv = v == nullptr ? def : zval_get_long(v);
+        const zend_long lv = v == nullptr ? def : zval_get_long(v);
         if (lv < lo || lv > hi) {
             error = std::string(key) + " must be in [" +
                     std::to_string(lo) + ", " + std::to_string(hi) + "]";
@@ -582,7 +582,7 @@ bool parseDetectorOptions(zval *zv, DetectorOptions &opts, std::string &error) {
     return true;
 }
 
-long optLong(zval *opts, const char *key, long def) {
+zend_long optLong(zval *opts, const char *key, zend_long def) {
     if (opts == nullptr || Z_TYPE_P(opts) != IS_ARRAY) return def;
     zval *v = zend_hash_str_find(Z_ARRVAL_P(opts), key, std::strlen(key));
     return v == nullptr ? def : zval_get_long(v);
@@ -596,7 +596,7 @@ long optLong(zval *opts, const char *key, long def) {
 static bool optBoundedInt32(zval *opts, const char *key, int32_t def,
                             int32_t min, int32_t max, int32_t &out,
                             std::string &error) {
-    long v = optLong(opts, key, def);
+    zend_long v = optLong(opts, key, def);
     if (v < min || v > max) {
         error = std::string(key) + " must be in [" +
                 std::to_string(min) + ", " + std::to_string(max) + "]";
@@ -2031,7 +2031,7 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, vector) {
         std::vector<float> vec = ortv::reduceEmbedding(head.data(), shape, eopts);
 
         array_init(return_value);
-        add_assoc_long(return_value, "dimensions", static_cast<long>(vec.size()));
+        add_assoc_long(return_value, "dimensions", static_cast<zend_long>(vec.size()));
         zval data;
         array_init(&data);
         for (float v : vec) add_next_index_double(&data, v);
@@ -2143,7 +2143,7 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embed) {
         std::vector<float> vec = ortv::reduceEmbedding(head.data(), shape, eopts);
 
         array_init(return_value);
-        add_assoc_long(return_value, "dimensions", static_cast<long>(vec.size()));
+        add_assoc_long(return_value, "dimensions", static_cast<zend_long>(vec.size()));
         zval data;
         array_init(&data);
         for (float v : vec) add_next_index_double(&data, v);
@@ -2339,7 +2339,7 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embedImages) {
                     shape, eopts);
                 zval row;
                 array_init(&row);
-                add_assoc_long(&row, "dimensions", static_cast<long>(vec.size()));
+                add_assoc_long(&row, "dimensions", static_cast<zend_long>(vec.size()));
                 zval data;
                 array_init(&data);
                 for (float v : vec) add_next_index_double(&data, v);
@@ -2985,7 +2985,7 @@ PHP_METHOD(OnnxRuntime_Vision_Face, recognize) {
 
             zval row;
             array_init(&row);
-            add_assoc_long(&row, "dimensions", static_cast<long>(vec.size()));
+            add_assoc_long(&row, "dimensions", static_cast<zend_long>(vec.size()));
             zval data;
             array_init(&data);
             for (float v : vec) add_next_index_double(&data, v);
@@ -4112,9 +4112,9 @@ static bool parseTrackedBox(zval *zv, ortv::TrackedBox &out, std::string &error)
     out.y2 = static_cast<float>(zval_get_double(y2));
     if (zval *sv = find("score")) out.score = static_cast<float>(zval_get_double(sv));
     if (zval *cv = find("classId")) {
-        const long cid = zval_get_long(cv);
-        if (cid < static_cast<long>(std::numeric_limits<int32_t>::min()) ||
-            cid > static_cast<long>(std::numeric_limits<int32_t>::max())) {
+        const zend_long cid = zval_get_long(cv);
+        if (cid < static_cast<zend_long>(std::numeric_limits<int32_t>::min()) ||
+            cid > static_cast<zend_long>(std::numeric_limits<int32_t>::max())) {
             error = "classId is out of the int32 range";
             return false;
         }

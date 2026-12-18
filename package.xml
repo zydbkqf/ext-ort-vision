@@ -158,6 +158,8 @@
   <file name="tests/073-head-shape-overflow.phpt" role="test"/>
   <file name="tests/074-option-threshold-validation.phpt" role="test"/>
   <file name="tests/075-resize-target-bounds.phpt" role="test"/>
+  <file name="tests/076-int32-truncation-edge.phpt" role="test"/>
+  <file name="tests/077-gif-oversize-frame.phpt" role="test"/>
    <file name="tests/fixtures/README.md" role="test"/>
    <file name="tests/check-package-contents.sh" role="test"/>
    <file name="tests/fetch-model-fixtures.sh" role="test"/>
@@ -186,6 +188,7 @@
    <file name="tests/fixtures/palette.gif" role="test"/>
    <file name="tests/fixtures/palette-offset.gif" role="test"/>
    <file name="tests/fixtures/oversized.gif" role="test"/>
+   <file name="tests/fixtures/oversized-frame.gif" role="test"/>
    <file name="tests/fixtures/interlace-band.gif" role="test"/>
    <file name="tests/fixtures/transparent.gif" role="test"/>
    <file name="tests/fixtures/transparent-kept.gif" role="test"/>

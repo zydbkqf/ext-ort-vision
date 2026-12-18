@@ -27,7 +27,7 @@ $regions = [
     ['x1' => 0, 'y1' => 0, 'x2' => 3, 'y2' => 2],    // tiny, guarded out
 ];
 
-$lines = Ocr::recognize($rec, $image, ['a', 'b'], $regions, [
+$base = [
     'height' => 48, 'width' => 320, 'blankIndex' => 0, 'softmax' => false,
     'minScore' => 0.0,
     'classifierSession' => $cls,
@@ -35,7 +35,13 @@ $lines = Ocr::recognize($rec, $image, ['a', 'b'], $regions, [
     'classifierWidth' => 196, 'classifierHeight' => 48,
     'classifierSoftmax' => true,
     'classifierMinSize' => 8,
-]);
+];
+
+/* cls contract logits [-1.0, 2.0] softmax to p1≈0.9526.  At the default
+ * threshold 0.0 the eligible strip flips to 180; raised above p1 it stays 0. */
+$lines = Ocr::recognize($rec, $image, ['a', 'b'], $regions, $base);
+$lines2 = Ocr::recognize($rec, $image, ['a', 'b'], $regions,
+    $base + ['classifierMinScore' => 0.98]);
 
 echo 'lines=', count($lines), "\n";
 foreach ($lines as $i => $line) {
@@ -43,8 +49,15 @@ foreach ($lines as $i => $line) {
         ' rotation=', $line->rotation(),
         ' score=', round($line->score(), 3), "\n";
 }
+echo 'gated=', count($lines2), "\n";
+foreach ($lines2 as $i => $line) {
+    echo "gated-$i rotation=", $line->rotation(), "\n";
+}
 ?>
 --EXPECT--
 lines=2
 line-0 text=ab rotation=180 score=0.9
 line-1 text=ab rotation=0 score=0.9
+gated=2
+gated-0 rotation=0
+gated-1 rotation=0

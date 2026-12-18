@@ -345,24 +345,6 @@ static bool decodeIntoImage(zval *result, const uint8_t *data, size_t length,
     return true;
 }
 
-static bool decodeFramesInto(zval *result, const uint8_t *data, size_t length,
-                             std::string &error) {
-    ortv::DecodeLimits limits;
-    std::vector<ortv::ImageBuffer> buffers;
-    if (!ortv::decodeFrames(data, length, limits, buffers, error)) {
-        return false;
-    }
-    array_init(result);
-    for (auto &buffer : buffers) {
-        zval img;
-        object_init_ex(&img, image_ce);
-        auto *self = imageObjectFromZendObject(Z_OBJ_P(&img));
-        self->buffer = new ortv::ImageBuffer(std::move(buffer));
-        add_next_index_zval(result, &img);
-    }
-    return true;
-}
-
 static void throwDecodeError(const std::string &message) {
     zend_throw_exception(decode_exception_ce, message.c_str(), 0);
 }
@@ -1004,61 +986,6 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromStream) {
     object_init_ex(&result, image_ce);
     std::string error;
     if (!decodeIntoImage(&result, staging.data(), staging.size(), error)) {
-        throwDecodeError(error);
-        RETURN_THROWS();
-    }
-    RETURN_ZVAL(&result, 1, 0);
-}
-
-PHP_METHOD(OnnxRuntime_Vision_Image, fromBytesFrames) {
-    zend_string *data = nullptr;
-    ZEND_PARSE_PARAMETERS_START(1, 1)
-        Z_PARAM_STR(data)
-    ZEND_PARSE_PARAMETERS_END();
-
-    zval result;
-    std::string error;
-    if (!decodeFramesInto(&result, reinterpret_cast<const uint8_t *>(ZSTR_VAL(data)),
-                          ZSTR_LEN(data), error)) {
-        throwDecodeError(error);
-        RETURN_THROWS();
-    }
-    RETURN_ZVAL(&result, 1, 0);
-}
-
-PHP_METHOD(OnnxRuntime_Vision_Image, fromStreamFrames) {
-    zval *stream_z = nullptr;
-    ZEND_PARSE_PARAMETERS_START(1, 1)
-        Z_PARAM_ZVAL(stream_z)
-    ZEND_PARSE_PARAMETERS_END();
-
-    php_stream *stream;
-    php_stream_from_zval(stream, stream_z);
-
-    ortv::DecodeLimits limits;
-    std::vector<uint8_t> staging;
-    uint8_t chunk[65536];
-    while (!php_stream_eof(stream)) {
-        ssize_t n = php_stream_read(stream, reinterpret_cast<char *>(chunk),
-                                    sizeof(chunk));
-        if (n < 0) {
-            throwDecodeError("failed to read image stream");
-            RETURN_THROWS();
-        }
-        if (n == 0) {
-            break;
-        }
-        if (staging.size() + static_cast<size_t>(n) > limits.maxCompressedBytes) {
-            throwDecodeError("compressed image exceeds " +
-                             std::to_string(limits.maxCompressedBytes) + " bytes");
-            RETURN_THROWS();
-        }
-        staging.insert(staging.end(), chunk, chunk + n);
-    }
-
-    zval result;
-    std::string error;
-    if (!decodeFramesInto(&result, staging.data(), staging.size(), error)) {
         throwDecodeError(error);
         RETURN_THROWS();
     }
@@ -1739,6 +1666,7 @@ PHP_METHOD(OnnxRuntime_Vision_Classifier, predict) {
 
     const int32_t modelW = static_cast<int32_t>(optLong(options_z, "width", 224));
     const int32_t modelH = static_cast<int32_t>(optLong(options_z, "height", 224));
+    const int32_t shortest = static_cast<int32_t>(optLong(options_z, "shortest", 256));
     if (modelW <= 0 || modelH <= 0) {
         throwDecodeError("width and height must be positive");
         RETURN_THROWS();
@@ -1781,7 +1709,9 @@ PHP_METHOD(OnnxRuntime_Vision_Classifier, predict) {
     }
 
     try {
-        ortv::ImageBuffer resized = ortv::resizeRgb(*self->buffer, modelW, modelH);
+        ortv::ImageBuffer resized = shortest > 0
+            ? ortv::classifierCrop(*self->buffer, shortest, modelW, modelH)
+            : ortv::resizeRgb(*self->buffer, modelW, modelH);
         ortv::WarpTensor tensor = ortv::flattenRgb(resized, norm);
 
         std::vector<float> head;
@@ -3805,14 +3735,6 @@ ZEND_BEGIN_ARG_INFO(arginfo_image_from_stream, 0)
 ZEND_ARG_INFO(0, stream)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_INFO(arginfo_image_from_bytes_frames, 0)
-ZEND_ARG_INFO(0, data)
-ZEND_END_ARG_INFO()
-
-ZEND_BEGIN_ARG_INFO(arginfo_image_from_stream_frames, 0)
-ZEND_ARG_INFO(0, stream)
-ZEND_END_ARG_INFO()
-
 ZEND_BEGIN_ARG_INFO(arginfo_image_from_gd, 0)
 ZEND_ARG_INFO(0, gdImage)
 ZEND_END_ARG_INFO()
@@ -3828,10 +3750,6 @@ const zend_function_entry image_methods[] = {
     PHP_ME(OnnxRuntime_Vision_Image, fromBytes, arginfo_image_from_bytes,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Image, fromStream, arginfo_image_from_stream,
-           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
-    PHP_ME(OnnxRuntime_Vision_Image, fromBytesFrames, arginfo_image_from_bytes_frames,
-           ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
-    PHP_ME(OnnxRuntime_Vision_Image, fromStreamFrames, arginfo_image_from_stream_frames,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_ME(OnnxRuntime_Vision_Image, fromGd, arginfo_image_from_gd,
            ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)

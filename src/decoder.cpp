@@ -92,44 +92,4 @@ bool decodeImage(const uint8_t *bytes, size_t length,
     }
 }
 
-bool decodeFrames(const uint8_t *bytes, size_t length,
-                  const DecodeLimits &limits,
-                  std::vector<ImageBuffer> &frames, std::string &error) {
-    try {
-        if (length == 0) {
-            throw DecodeError("empty image buffer");
-        }
-        if (length > limits.maxCompressedBytes) {
-            throw DecodeError("compressed image exceeds " +
-                              std::to_string(limits.maxCompressedBytes) +
-                              " bytes");
-        }
-
-        ImageFormat format;
-        if (!sniffFormat(bytes, length, format)) {
-            throw DecodeError("unsupported image format (JPEG, PNG, WebP, GIF, AVIF)");
-        }
-
-        switch (format) {
-            case ImageFormat::Webp: decodeWebpFrames(bytes, length, limits, frames); break;
-            case ImageFormat::Gif: decodeGifFrames(bytes, length, limits, frames); break;
-            default: {
-                ImageBuffer buffer;
-                if (!decodeImage(bytes, length, limits, buffer, error)) {
-                    return false;
-                }
-                frames.push_back(std::move(buffer));
-                break;
-            }
-        }
-        return true;
-    } catch (const DecodeError &e) {
-        error = e.what();
-        return false;
-    } catch (const std::exception &e) {
-        error = std::string("decode failure: ") + e.what();
-        return false;
-    }
-}
-
 }  // namespace ortv

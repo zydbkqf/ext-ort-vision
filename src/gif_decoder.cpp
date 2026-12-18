@@ -115,111 +115,6 @@ bool gifDecoderAvailable() {
     return true;
 }
 
-void decodeGifFrames(const uint8_t *bytes, size_t length,
-                     const DecodeLimits &limits,
-                     std::vector<ImageBuffer> &frames) {
-    GifMemCtx ctx{bytes, length};
-    int openError = 0;
-    GifFileType *gif = DGifOpen(&ctx, gifRead, &openError);
-    if (gif == nullptr) {
-        throw DecodeError("GIF: could not open input");
-    }
-    GifGuard guard{gif};
-
-    if (DGifSlurp(gif) != GIF_OK) {
-        throw DecodeError("GIF: decode failed");
-    }
-    if (gif->ImageCount < 1) {
-        throw DecodeError("GIF: no image frame");
-    }
-
-    const int32_t canvasW = gif->SWidth;
-    const int32_t canvasH = gif->SHeight;
-    if (canvasW <= 0 || canvasH <= 0) {
-        throw DecodeError("GIF: invalid canvas size");
-    }
-
-    ImageBuffer canvas;
-    canvas.allocate(canvasW, canvasH, limits, "GIF");
-    std::memset(canvas.data.get(), 0, canvas.byteSize());
-
-    for (int i = 0; i < gif->ImageCount; ++i) {
-        SavedImage *frame = &gif->SavedImages[i];
-        const int left = frame->ImageDesc.Left;
-        const int top = frame->ImageDesc.Top;
-        const int32_t fw = frame->ImageDesc.Width;
-        const int32_t fh = frame->ImageDesc.Height;
-
-        ColorMapObject *colormap =
-            frame->ImageDesc.ColorMap != nullptr ? frame->ImageDesc.ColorMap
-                                                : gif->SColorMap;
-        if (colormap == nullptr || colormap->ColorCount <= 0) {
-            throw DecodeError("GIF: no colormap");
-        }
-
-        GraphicsControlBlock gcb;
-        int transparent = NO_TRANSPARENT_COLOR;
-        int disposal = DISPOSAL_UNSPECIFIED;
-        if (DGifSavedExtensionToGCB(gif, i, &gcb) == GIF_OK) {
-            transparent = gcb.TransparentColor;
-            disposal = gcb.DisposalMode;
-        }
-
-        const GifByteType *raster = frame->RasterBits;
-        for (int32_t fy = 0; fy < fh; ++fy) {
-            const int y = top + fy;
-            if (y < 0 || y >= canvasH) {
-                continue;
-            }
-            for (int32_t fx = 0; fx < fw; ++fx) {
-                const int x = left + fx;
-                if (x < 0 || x >= canvasW) {
-                    continue;
-                }
-                const int index = raster[static_cast<size_t>(fy) * fw + fx];
-                if (index < 0 || index >= colormap->ColorCount) {
-                    throw DecodeError("GIF: colormap index out of range");
-                }
-                if (transparent != NO_TRANSPARENT_COLOR &&
-                    index == transparent) {
-                    continue;
-                }
-                const GifColorType &c = colormap->Colors[index];
-                uint8_t *dst = canvas.pixelAt(x, y);
-                dst[0] = c.Red;
-                dst[1] = c.Green;
-                dst[2] = c.Blue;
-            }
-        }
-
-        // Restore-to-background (2) clears the painted rect to black.  v1
-        // treats restore-to-previous (3) the same way; previous-canvas
-        // rollback is not implemented.
-        if (disposal == DISPOSE_BACKGROUND ||
-            disposal == DISPOSE_PREVIOUS) {
-            for (int32_t fy = 0; fy < fh; ++fy) {
-                const int y = top + fy;
-                if (y < 0 || y >= canvasH) {
-                    continue;
-                }
-                for (int32_t fx = 0; fx < fw; ++fx) {
-                    const int x = left + fx;
-                    if (x < 0 || x >= canvasW) {
-                        continue;
-                    }
-                    uint8_t *dst = canvas.pixelAt(x, y);
-                    dst[0] = dst[1] = dst[2] = 0;
-                }
-            }
-        }
-
-        ImageBuffer copy;
-        copy.allocate(canvasW, canvasH, limits, "GIF frame");
-        std::memcpy(copy.data.get(), canvas.data.get(), canvas.byteSize());
-        frames.push_back(std::move(copy));
-    }
-}
-
 }  // namespace ortv
 
 #else
@@ -229,11 +124,6 @@ void decodeGifFrames(const uint8_t *bytes, size_t length,
 namespace ortv {
 
 void decodeGif(const uint8_t *, size_t, const DecodeLimits &, ImageBuffer &) {
-    throw DecodeError("GIF decoder unavailable: built without GIF support");
-}
-
-void decodeGifFrames(const uint8_t *, size_t, const DecodeLimits &,
-                     std::vector<ImageBuffer> &) {
     throw DecodeError("GIF decoder unavailable: built without GIF support");
 }
 

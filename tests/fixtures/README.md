@@ -153,7 +153,7 @@ CDN 拉取，SHA-256 钉死在 `fetch-model-fixtures.sh`（已接入的）与下
 | `seg_yolov8n-seg.onnx` | 已验收（`061`） | NCHW float `[1,3,640,640]` → predictions `[1,ch,8400]` + prototypes `[1,32,160,160]` | `cb1e689c548b3fa019691c9c1762f38a76276981ce75d31f6c5aae396dbff78b` |
 | `doc_mask_db_mobilenetv3.onnx` | 已验收（`063`） | NCHW float `[1,3,1024,1024]` → logits `[1,1,1024,1024]`；保持宽高比 letterbox、零填充，DocTR mean `[0.798,0.785,0.772]`、std `[0.264,0.2749,0.287]` | `4987e7bdea372559808bd5add85fda10e179dc639696fb489e59a197a25b4c64` |
 | `pose_movenet_lightning.onnx` | 已验收（`062`） | **NHWC int32** `[1,192,192,3]`，原始 0–255（scale 1、无 mean/std；模型内部 Cast/归一化/transpose）→ `[1,1,17,3]` | `1ad4f8d6c2f776a9967db3993c9ca740bc350104f9d37c151dc183fc29a464ad` |
-| `mobilenetv2.onnx` | 已验收（`064`） | NCHW float `[1,3,224,224]` → logits `[1,1001]`；/255，mean/std `[0.5,0.5,0.5]`；标签由 `mobilenetv2_config.json` 的 `id2label` 提供 | `a86af476bbfa58ec86cae5f17d3d17d88c3c2b489e8ae2bd7e02421257f14dc2` |
+| `mobilenetv2.onnx` | 已验收（`064`） | NCHW float `[1,3,224,224]` → logits `[1,1001]`；短边 256 等比缩放 + 中心裁剪 224，/255，mean/std `[0.5,0.5,0.5]`；标签由 `mobilenetv2_config.json` 的 `id2label` 提供 | `a86af476bbfa58ec86cae5f17d3d17d88c3c2b489e8ae2bd7e02421257f14dc2` |
 | `mobilenetv2_config.json` | 已验收（`064`） | 1001 行 `id2label`（索引 0 = background，1 起为 ImageNet 类别），PHPT 按数值键排序后喂给 `Classifier::predict` | `03a616e64c6ddd4c5b83a73eb7b486e5709e5cfedeff49e5acb586c19c527736` |
 
 来源：
@@ -163,5 +163,4 @@ CDN 拉取，SHA-256 钉死在 `fetch-model-fixtures.sh`（已接入的）与下
 - classifier：`https://hf-mirror.com/onnx-community/mobilenet_v2_1.0_224/resolve/main/onnx/model.onnx`（MobileNetV2 1.0 224，Apache-2.0）；标签 `.../resolve/main/config.json`。
 
 待对齐项：
-- **classifier 预处理口径**：当前 runner 直接 stretch 到 224×224，未复现上游 shortest_edge 256 + center crop 224；`064` 门禁只校验跑通、分数有限在界内、重复确定性。
 - **document-quad**：无公开权重，仅合同图覆盖。

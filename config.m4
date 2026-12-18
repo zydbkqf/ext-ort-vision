@@ -80,7 +80,6 @@ if test "$PHP_WEBP" != "no"; then
   fi
   PHP_ADD_INCLUDE([$PHP_WEBP_INCDIR])
   PHP_ADD_LIBRARY_WITH_PATH([webp], [$PHP_WEBP_LIBDIR], [ORT_VISION_SHARED_LIBADD])
-  PHP_ADD_LIBRARY_WITH_PATH([webpdemux], [$PHP_WEBP_LIBDIR], [ORT_VISION_SHARED_LIBADD])
   AC_DEFINE([HAVE_WEBP], [1], [Build with WebP decode support])
 fi
 

@@ -77,6 +77,15 @@ inline void mapSourcePoint(const LetterboxGeo &geo, float &x, float &y) {
 ImageBuffer resizeRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH);
 
 /*
+ * Classification preprocessing: resize the shorter edge to `shortest` keeping
+ * the aspect ratio, then center-crop to dstW x dstH (torchvision
+ * Resize(shortest) -> CenterCrop(dstW, dstH)).  The resized shorter edge must
+ * be at least dstW/dstH; throws DecodeError otherwise.
+ */
+ImageBuffer classifierCrop(const ImageBuffer &img, int32_t shortest,
+                            int32_t dstW, int32_t dstH);
+
+/*
  * Letterbox `img` to dstW x dstH as an HWC uint8 canvas, padded with gray
  * `pad` (0..255).  No normalization or channel reorder is applied; the geo
  * carries the inverse map for model-point -> source-pixel mapping.

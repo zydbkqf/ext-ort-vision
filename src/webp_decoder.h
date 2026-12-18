@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 #include "image_buffer.h"
 
@@ -15,13 +14,6 @@ namespace ortv {
  * linked stub reports unavailable. */
 void decodeWebp(const uint8_t *bytes, size_t length,
                 const DecodeLimits &limits, ImageBuffer &out);
-
-/* Decode every frame of a (possibly animated) WebP; each emitted buffer is a
- * fully composited RGB copy of that frame.  Throws DecodeError on failure or
- * limit violation. */
-void decodeWebpFrames(const uint8_t *bytes, size_t length,
-                      const DecodeLimits &limits,
-                      std::vector<ImageBuffer> &frames);
 
 /* Reports whether the WebP backend was compiled in. */
 bool webpDecoderAvailable();

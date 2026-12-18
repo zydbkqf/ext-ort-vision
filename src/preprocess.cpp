@@ -177,6 +177,47 @@ ImageBuffer resizeRgb(const ImageBuffer &img, int32_t dstW, int32_t dstH) {
     return out;
 }
 
+ImageBuffer classifierCrop(const ImageBuffer &img, int32_t shortest,
+                           int32_t dstW, int32_t dstH) {
+    if (img.empty()) {
+        throw DecodeError("classifier: source image is empty");
+    }
+    validateTarget(dstW, dstH);
+    if (shortest <= 0) {
+        throw DecodeError("classifier: shortest edge must be positive");
+    }
+
+    const int32_t sw = img.width;
+    const int32_t sh = img.height;
+    const float scale = static_cast<float>(shortest) /
+                        static_cast<float>(std::min(sw, sh));
+    int32_t rw = std::max(1, static_cast<int32_t>(std::lround(static_cast<float>(sw) * scale)));
+    int32_t rh = std::max(1, static_cast<int32_t>(std::lround(static_cast<float>(sh) * scale)));
+    if (rw < dstW || rh < dstH) {
+        throw DecodeError("classifier: resized edge smaller than crop; raise `shortest`");
+    }
+
+    ImageBuffer resized;
+    resizeRgbBuffer(img, rw, rh, resized);
+
+    const int32_t cx = (rw - dstW) / 2;
+    const int32_t cy = (rh - dstH) / 2;
+
+    ImageBuffer out;
+    out.channels = resized.channels;
+    out.rowStride = static_cast<size_t>(dstW) * out.channels;
+    out.data.reset(new uint8_t[out.rowStride * static_cast<size_t>(dstH)]);
+    out.width = dstW;
+    out.height = dstH;
+
+    for (int32_t y = 0; y < dstH; ++y) {
+        const uint8_t *src = resized.pixelAt(cx, cy + y);
+        uint8_t *dst = out.pixelAt(0, y);
+        std::memcpy(dst, src, static_cast<size_t>(dstW) * out.channels);
+    }
+    return out;
+}
+
 LetterboxCanvas letterboxBuffer(const ImageBuffer &img, int32_t dstW,
                                 int32_t dstH, int32_t pad) {
     if (img.empty() || img.width <= 0 || img.height <= 0) {

@@ -23,7 +23,8 @@ $labels = array_values($labels);
 $run = function () use ($session, $labels) {
     $image = Image::fromBytes(file_get_contents(__DIR__ . '/fixtures/sample-photo.jpg'));
     return Classifier::predict($session, $image, $labels, [
-        'width' => 224, 'height' => 224, 'softmax' => true, 'topK' => 3,
+        'width' => 224, 'height' => 224, 'shortest' => 256,
+        'softmax' => true, 'topK' => 3,
         'mean' => [0.5, 0.5, 0.5], 'std' => [0.5, 0.5, 0.5], 'scale' => 1 / 255,
     ]);
 };
@@ -49,7 +50,7 @@ echo 'repeatOk=', count($repeat) === count($rows) && $repeat[0]['index'] === $to
 --EXPECT--
 labels=1001
 count=3
-top=735,0.4399,police van, police wagon, paddy wagon, patrol wagon, wagon, black Maria
+top=758,0.3008,recreational vehicle, RV, R.V.
 finite=yes
 scoresOk=yes
 repeatOk=yes

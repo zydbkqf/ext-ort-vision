@@ -13,10 +13,11 @@ instead of failing at load time.
 
 - PHP **8.0 – 8.6**; PHP 8.7 and newer are not claimed until their
   Zend ABI is verified. The extension builds against both ZTS and NTS headers;
-  its adapter caches are per-thread (`thread_local`). CI runs the full PHPT suite
-  on NTS 8.6 (Linux and macOS) against the released core ABI baseline; 8.0–8.5
-  are covered by a build-only compat matrix, and an advisory job tracks core
-  HEAD. ZTS is not exercised by the CI matrix.
+  its adapter caches are per-thread (`thread_local`). The push/PR CI matrix runs
+  Linux and macOS on NTS 8.6 (full PHPT against the released core ABI
+  baseline), a build-only 8.0–8.5 compat matrix, and a core-HEAD advisory job.
+  The `release-windows` workflow builds NTS and ZTS x64 PIE zips for PHP
+  8.0–8.6 when a release is published.
 - `phpize` / `php-config` from the same PHP installation that will load the
   module.
 - A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux).
@@ -304,8 +305,9 @@ through these runners side by side, is in
 | macOS arm64 / x86_64 | Source build supported; Homebrew or system decode libraries |
 | Windows | Source build via `config.w32` under the php-sdk / nmake toolchain
   (libjpeg-turbo, libpng, zlib required; `--with-webp`, `--with-gif`,
-  `--with-avif` optional). An advisory CI job compiles and links the extension
-  on windows-2025; no prebuilt Windows vision package yet. |
+  `--with-avif` optional). The advisory push/PR job compiles and links on
+  windows-2025 (NTS); the `release-windows` workflow uploads NTS and ZTS x64
+  PIE zips per PHP 8.0–8.6 to the GitHub release. |
 
 ## Distribution and runtime dependencies
 

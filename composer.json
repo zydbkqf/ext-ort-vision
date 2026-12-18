@@ -5,12 +5,14 @@
     "keywords": [
         "onnx",
         "onnxruntime",
-        "vision",
-        "image",
-        "jpeg",
-        "png",
         "yolo",
-        "object-detection"
+        "object-detection",
+        "ocr",
+        "face",
+        "pose",
+        "segmentation",
+        "classifier",
+        "embedding"
     ],
     "license": "MIT",
     "homepage": "https://github.com/zydbkqf/ext-ort-vision",

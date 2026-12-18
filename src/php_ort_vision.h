@@ -10,7 +10,7 @@
 #include "tracker.h"
 
 #define PHP_ORT_VISION_EXTNAME "ort_vision"
-#define PHP_ORT_VISION_VERSION "0.1.1"
+#define PHP_ORT_VISION_VERSION "0.5.1"
 
 extern zend_module_entry ort_vision_module_entry;
 #define phpext_ort_vision_ptr &ort_vision_module_entry

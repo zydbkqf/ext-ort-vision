@@ -235,13 +235,22 @@ zend_object *resultCloneObject(zend_object *object) {
 
 static zend_object *buildDetection(const ortv::Detection &det) {
     zend_object *object = detectionCreateObject(detection_ce);
-    detectionObjectFromZendObject(object)->det = new ortv::Detection(det);
+    try {
+        detectionObjectFromZendObject(object)->det = new ortv::Detection(det);
+    } catch (...) {
+        convertCppException();
+    }
     return object;
 }
 
 static zend_object *buildDetectionResult(const ortv::DetectionResult &result) {
     zend_object *object = resultCreateObject(detection_result_ce);
-    resultObjectFromZendObject(object)->result = new ortv::DetectionResult(result);
+    try {
+        resultObjectFromZendObject(object)->result =
+            new ortv::DetectionResult(result);
+    } catch (...) {
+        convertCppException();
+    }
     return object;
 }
 
@@ -561,15 +570,20 @@ long optLong(zval *opts, const char *key, long def) {
 
 /* Shared upper/lower bound for integer option values that feed buffer sizing
  * or model geometry; prevents an unbounded optLong from reaching an int32
- * cast or an allocation. */
-int32_t optBoundedInt32(zval *opts, const char *key, int32_t def,
-                        int32_t min, int32_t max) {
+ * cast or an allocation.  Returns false and fills `error` instead of raising
+ * a pending PHP exception, so the rejected value never flows into the
+ * caller's sizing math. */
+static bool optBoundedInt32(zval *opts, const char *key, int32_t def,
+                            int32_t min, int32_t max, int32_t &out,
+                            std::string &error) {
     long v = optLong(opts, key, def);
     if (v < min || v > max) {
-        throwDecodeError(std::string(key) + " must be within [" +
-                         std::to_string(min) + ", " + std::to_string(max) + "]");
+        error = std::string(key) + " must be within [" +
+                std::to_string(min) + ", " + std::to_string(max) + "]";
+        return false;
     }
-    return static_cast<int32_t>(v);
+    out = static_cast<int32_t>(v);
+    return true;
 }
 
 double optDouble(zval *opts, const char *key, double def) {
@@ -591,24 +605,18 @@ static bool optFiniteScore(zval *opts, const char *key, double def, float &out,
     return true;
 }
 
+bool shapeElementCount(const std::vector<int64_t> &shape, size_t &elements,
+                       std::string &error);
+
 bool floatBufferOk(const std::vector<int64_t> &shape, size_t byteLen,
                    size_t &floats, std::string &error) {
     if (byteLen % sizeof(float) != 0) {
         error = "head byte size is not a whole number of float32";
         return false;
     }
-    size_t elements = 1;
-    for (int64_t dim : shape) {
-        if (dim <= 0) {
-            error = "head shape entries must be positive";
-            return false;
-        }
-        const size_t d = static_cast<size_t>(dim);
-        if (elements > std::numeric_limits<size_t>::max() / d) {
-            error = "head shape overflows";
-            return false;
-        }
-        elements *= d;
+    size_t elements = 0;
+    if (!shapeElementCount(shape, elements, error)) {
+        return false;
     }
     floats = byteLen / sizeof(float);
     if (floats != elements) {
@@ -1027,14 +1035,27 @@ bool runSessionBatchHead(zval *sessionZ, const std::vector<float> &data,
 void appendTextRegion(zval *rows, const ortv::TextRegion &region) {
     zval row;
     object_init_ex(&row, text_region_ce);
-    regionObjectFromZendObject(Z_OBJ_P(&row))->region = new ortv::TextRegion(region);
+    try {
+        regionObjectFromZendObject(Z_OBJ_P(&row))->region =
+            new ortv::TextRegion(region);
+    } catch (...) {
+        zval_ptr_dtor(&row);
+        convertCppException();
+        return;
+    }
     add_next_index_zval(rows, &row);
 }
 
 void appendTextLine(zval *rows, const ortv::OcrLine &line) {
     zval row;
     object_init_ex(&row, text_line_ce);
-    lineObjectFromZendObject(Z_OBJ_P(&row))->line = new ortv::OcrLine(line);
+    try {
+        lineObjectFromZendObject(Z_OBJ_P(&row))->line = new ortv::OcrLine(line);
+    } catch (...) {
+        zval_ptr_dtor(&row);
+        convertCppException();
+        return;
+    }
     add_next_index_zval(rows, &row);
 }
 
@@ -1057,7 +1078,14 @@ void appendDetections(zval *rows, const ortv::DetectionResult &det) {
     for (const auto &d : det.detections) {
         zval row;
         object_init_ex(&row, detection_ce);
-        detectionObjectFromZendObject(Z_OBJ_P(&row))->det = new ortv::Detection(d);
+        try {
+            detectionObjectFromZendObject(Z_OBJ_P(&row))->det =
+                new ortv::Detection(d);
+        } catch (...) {
+            zval_ptr_dtor(&row);
+            convertCppException();
+            return;
+        }
         add_next_index_zval(rows, &row);
     }
 }
@@ -1163,6 +1191,12 @@ PHP_METHOD(OnnxRuntime_Vision_Image, fromImagick) {
     try {
         buffer = new ortv::ImageBuffer();
         ortv::decodeFromImagick(imagick_z, limits, *buffer);
+    } catch (const ortv::PendingPhpException &) {
+        // The Imagick method raised a PHP exception; keep it pending and do not
+        // wrap it in a decode failure.
+        delete buffer;
+        zval_ptr_dtor(&result);
+        RETURN_THROWS();
     } catch (...) {
         delete buffer;
         zval_ptr_dtor(&result);
@@ -1798,9 +1832,13 @@ PHP_METHOD(OnnxRuntime_Vision_Classifier, predict) {
         RETURN_THROWS();
     }
 
-    const int32_t modelW = optBoundedInt32(options_z, "width", 224, 1, 4096);
-    const int32_t modelH = optBoundedInt32(options_z, "height", 224, 1, 4096);
-    const int32_t shortest = optBoundedInt32(options_z, "shortest", 256, 1, 4096);
+    int32_t modelW, modelH, shortest;
+    if (!optBoundedInt32(options_z, "width", 224, 1, 4096, modelW, err) ||
+        !optBoundedInt32(options_z, "height", 224, 1, 4096, modelH, err) ||
+        !optBoundedInt32(options_z, "shortest", 256, 1, 4096, shortest, err)) {
+        throwDecodeError(err);
+        RETURN_THROWS();
+    }
 
     ortv::WarpNormalize norm;
     norm.scale = static_cast<float>(optDouble(options_z, "scale", 1.0 / 255.0));
@@ -1981,10 +2019,11 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embed) {
         RETURN_THROWS();
     }
 
-    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "width", 224));
-    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "height", 224));
-    if (modelW <= 0 || modelH <= 0) {
-        throwDecodeError("width and height must be positive");
+    std::string optErr;
+    int32_t modelW, modelH;
+    if (!optBoundedInt32(options_z, "width", 224, 1, 4096, modelW, optErr) ||
+        !optBoundedInt32(options_z, "height", 224, 1, 4096, modelH, optErr)) {
+        throwDecodeError(optErr);
         RETURN_THROWS();
     }
 
@@ -2091,10 +2130,11 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embedImages) {
         return;
     }
 
-    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "width", 224));
-    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "height", 224));
-    if (modelW <= 0 || modelH <= 0) {
-        throwDecodeError("width and height must be positive");
+    std::string optErr;
+    int32_t modelW, modelH;
+    if (!optBoundedInt32(options_z, "width", 224, 1, 4096, modelW, optErr) ||
+        !optBoundedInt32(options_z, "height", 224, 1, 4096, modelH, optErr)) {
+        throwDecodeError(optErr);
         RETURN_THROWS();
     }
     const int64_t maxBatch = optLong(options_z, "maxBatchSize", 8);
@@ -2165,7 +2205,11 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embedImages) {
     }
 
     const size_t total = Z_ARRVAL_P(images_z)->nNumOfElements;
-    const size_t sampleFloats = static_cast<size_t>(modelW) * modelH * 3;
+    const size_t sampleFloats =
+        ortv::sizeProduct(ortv::sizeProduct(static_cast<size_t>(modelW),
+                                            static_cast<size_t>(modelH),
+                                            "embedding sample"),
+                          3, "embedding sample");
 
     std::vector<zval *> imagePtrs;
     imagePtrs.reserve(total);
@@ -2187,7 +2231,8 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embedImages) {
                 std::min<int64_t>(maxBatch, static_cast<int64_t>(total - offset)));
 
             std::vector<float> batch;
-            batch.reserve(static_cast<size_t>(count) * sampleFloats);
+            batch.reserve(ortv::sizeProduct(static_cast<size_t>(count),
+                                           sampleFloats, "embedding batch"));
             for (int32_t i = 0; i < count; ++i) {
                 zval *imageZ = imagePtrs[offset + i];
                 if (Z_TYPE_P(imageZ) != IS_OBJECT ||
@@ -2239,7 +2284,10 @@ PHP_METHOD(OnnxRuntime_Vision_Embedder, embedImages) {
                 }
                 sampleTotal *= static_cast<size_t>(dim);
             }
-            if (head.size() != static_cast<size_t>(count) * sampleTotal) {
+            const size_t expected =
+                ortv::sizeProduct(static_cast<size_t>(count), sampleTotal,
+                                  "embedding output");
+            if (head.size() != expected) {
                 throwDecodeError("embedding output size disagrees with shape");
                 RETURN_THROWS();
             }
@@ -2774,10 +2822,11 @@ PHP_METHOD(OnnxRuntime_Vision_Face, recognize) {
         RETURN_THROWS();
     }
 
-    const int32_t modelW = static_cast<int32_t>(optLong(options_z, "width", 112));
-    const int32_t modelH = static_cast<int32_t>(optLong(options_z, "height", 112));
-    if (modelW <= 0 || modelH <= 0) {
-        throwDecodeError("width and height must be positive");
+    std::string optErr;
+    int32_t modelW, modelH;
+    if (!optBoundedInt32(options_z, "width", 112, 1, 4096, modelW, optErr) ||
+        !optBoundedInt32(options_z, "height", 112, 1, 4096, modelH, optErr)) {
+        throwDecodeError(optErr);
         RETURN_THROWS();
     }
 
@@ -3127,7 +3176,11 @@ PHP_METHOD(OnnxRuntime_Vision_Segmenter, segment) {
     }
     sopts.maxDetections =
         static_cast<int32_t>(optLong(options_z, "maxDetections", sopts.maxDetections));
-    sopts.maxMaskExtent = optBoundedInt32(options_z, "maxMaskExtent", sopts.maxMaskExtent, 1, 4096);
+    if (!optBoundedInt32(options_z, "maxMaskExtent", sopts.maxMaskExtent, 1,
+                         4096, sopts.maxMaskExtent, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 640));
     const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 640));
     ortv::LetterboxGeo geo = geoFromOptions(options_z, modelW, modelH);
@@ -3192,7 +3245,11 @@ PHP_METHOD(OnnxRuntime_Vision_Segmenter, segmentSession) {
     }
     sopts.maxDetections =
         static_cast<int32_t>(optLong(options_z, "maxDetections", sopts.maxDetections));
-    sopts.maxMaskExtent = optBoundedInt32(options_z, "maxMaskExtent", sopts.maxMaskExtent, 1, 4096);
+    if (!optBoundedInt32(options_z, "maxMaskExtent", sopts.maxMaskExtent, 1,
+                         4096, sopts.maxMaskExtent, error)) {
+        throwDecodeError(error);
+        RETURN_THROWS();
+    }
     const int32_t modelW = static_cast<int32_t>(optLong(options_z, "modelW", 640));
     const int32_t modelH = static_cast<int32_t>(optLong(options_z, "modelH", 640));
     if (modelW <= 0 || modelH <= 0) {
@@ -3474,10 +3531,13 @@ PHP_METHOD(OnnxRuntime_Vision_Ocr, recognize) {
             if (!cls.labels.empty()) {
                 cls.session = clsSession;
                 cls.active = true;
-                cls.width = optBoundedInt32(options_z, "classifierWidth",
-                                            cls.width, 1, 4096);
-                cls.height = optBoundedInt32(options_z, "classifierHeight",
-                                             cls.height, 1, 4096);
+                if (!optBoundedInt32(options_z, "classifierWidth", cls.width, 1,
+                                      4096, cls.width, err) ||
+                    !optBoundedInt32(options_z, "classifierHeight", cls.height, 1,
+                                      4096, cls.height, err)) {
+                    throwDecodeError(err);
+                    RETURN_THROWS();
+                }
                 zval *csoft = zend_hash_str_find(
                     Z_ARRVAL_P(options_z), "classifierSoftmax",
                     sizeof("classifierSoftmax") - 1);
@@ -4033,23 +4093,28 @@ PHP_METHOD(OnnxRuntime_Vision_Tracker, update) {
     }
     ZEND_HASH_FOREACH_END();
 
-    std::vector<ortv::TrackResult> results = self->tracker->update(boxes);
-    array_init(return_value);
-    for (const ortv::TrackResult &r : results) {
-        zval row;
-        array_init(&row);
-        add_assoc_long(&row, "trackId", r.trackId);
-        add_assoc_double(&row, "x1", r.box.x1);
-        add_assoc_double(&row, "y1", r.box.y1);
-        add_assoc_double(&row, "x2", r.box.x2);
-        add_assoc_double(&row, "y2", r.box.y2);
-        add_assoc_double(&row, "score", r.box.score);
-        add_assoc_long(&row, "classId", r.box.classId);
-        add_assoc_stringl(&row, "className", r.box.className.c_str(),
-                          r.box.className.size());
-        add_assoc_long(&row, "age", r.age);
-        add_assoc_long(&row, "hits", r.hits);
-        add_next_index_zval(return_value, &row);
+    try {
+        std::vector<ortv::TrackResult> results = self->tracker->update(boxes);
+        array_init(return_value);
+        for (const ortv::TrackResult &r : results) {
+            zval row;
+            array_init(&row);
+            add_assoc_long(&row, "trackId", r.trackId);
+            add_assoc_double(&row, "x1", r.box.x1);
+            add_assoc_double(&row, "y1", r.box.y1);
+            add_assoc_double(&row, "x2", r.box.x2);
+            add_assoc_double(&row, "y2", r.box.y2);
+            add_assoc_double(&row, "score", r.box.score);
+            add_assoc_long(&row, "classId", r.box.classId);
+            add_assoc_stringl(&row, "className", r.box.className.c_str(),
+                              r.box.className.size());
+            add_assoc_long(&row, "age", r.age);
+            add_assoc_long(&row, "hits", r.hits);
+            add_next_index_zval(return_value, &row);
+        }
+    } catch (...) {
+        convertCppException();
+        RETURN_THROWS();
     }
 }
 

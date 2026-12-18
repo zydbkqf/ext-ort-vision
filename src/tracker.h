@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "vision_error.h"
+
 namespace ortv {
 
 struct TrackedBox {
@@ -66,7 +68,9 @@ public:
             int32_t track;
         };
         std::vector<Pair> pairs;
-        pairs.reserve(static_cast<size_t>(n) * static_cast<size_t>(m));
+        pairs.reserve(ortv::sizeProduct(static_cast<size_t>(n),
+                                        static_cast<size_t>(m),
+                                        "tracker pairs"));
 
         for (int32_t i = 0; i < n; ++i) {
             for (int32_t j = 0; j < m; ++j) {

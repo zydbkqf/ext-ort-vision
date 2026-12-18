@@ -11,6 +11,7 @@ use OnnxRuntime\Vision\DetectionResult;
 use OnnxRuntime\Vision\TextRegion;
 use OnnxRuntime\Vision\TextLine;
 use OnnxRuntime\Vision\Tracker;
+use OnnxRuntime\Vision\Image;
 use OnnxRuntime\Vision\DecodeException;
 
 $emptyCases = [
@@ -25,6 +26,20 @@ foreach ($emptyCases as [$class, $method]) {
         echo $class, '=ok', "\n";
     } catch (DecodeException $e) {
         echo basename(str_replace('\\', '/', $class)), '=empty', "\n";
+    }
+}
+
+// Every clone handler must deep-copy the inner payload without aliasing the
+// source.  Empty objects exercise the null-member clone path; cloning again
+// must leave the copy empty and not touch the source.
+foreach ($emptyCases as [$class, $method]) {
+    $source = new $class();
+    $copy = clone $source;
+    try {
+        $copy->$method();
+        echo basename(str_replace('\\', '/', $class)), '-clone=ok', "\n";
+    } catch (DecodeException $e) {
+        echo basename(str_replace('\\', '/', $class)), '-clone=empty', "\n";
     }
 }
 
@@ -45,12 +60,29 @@ $copy = clone $tracker;
 $rc = $copy->update([
     ['x1' => 12, 'y1' => 12, 'x2' => 52, 'y2' => 52, 'classId' => 0],
 ]);
-echo 'clone=id', $rc[0]['trackId'], "\n";
+// The original's next update must still open the same track id 1: the clone's
+// association did not advance or mutate the source's tracks.
+$ro = $tracker->update([
+    ['x1' => 11, 'y1' => 11, 'x2' => 51, 'y2' => 51, 'classId' => 0],
+]);
+echo 'clone=id', $rc[0]['trackId'], ' orig=id', $ro[0]['trackId'], "\n";
+
+// A populated Image clone owns an independent pixel buffer: equal dimensions
+// and bytes, and freeing the source must not free the copy's buffer.
+$img = Image::fromBytes(file_get_contents(__DIR__ . '/fixtures/rgb.jpg'));
+$imgCopy = clone $img;
+echo 'image-clone=', $imgCopy->width(), 'x', $imgCopy->height(),
+     ' bytes=', strlen($imgCopy->toRgb()), "\n";
 ?>
 --EXPECT--
 Detection=empty
 TextRegion=empty
 TextLine=empty
 DetectionResult=empty
+Detection-clone=empty
+TextRegion-clone=empty
+TextLine-clone=empty
+DetectionResult-clone=empty
 x0y0=0,0,10,10
-clone=id1
+clone=id1 orig=id1
+image-clone=2x2 bytes=12

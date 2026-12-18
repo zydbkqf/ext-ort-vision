@@ -60,8 +60,9 @@ void decodeFromImagick(zval *imagickObject, const DecodeLimits &limits,
 
     if (EG(exception) != nullptr) {
         // Preserve a pending Imagick-raised PHP exception; do not mask it with
-        // a generic decode failure.
-        throw DecodeError("");
+        // a generic decode failure.  The caller recognizes this sentinel and
+        // leaves EG(exception) untouched rather than converting it.
+        throw PendingPhpException();
     }
 
     if (ret == nullptr || Z_TYPE_P(&guard.blob) != IS_STRING) {

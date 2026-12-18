@@ -70,7 +70,41 @@ ortv::ImageBuffer makeSolid(int w, int h, uint8_t v) {
     return b;
 }
 
-void corruptRound(int i) {
+// Truncate, flip header bytes and append garbage to a valid fixture so the
+// codec parser is exercised on malformed input.  Returns an empty vector when
+// the base fixture is missing (the caller skips it).
+std::vector<uint8_t> mutate(const std::vector<uint8_t> &base, int i,
+                            int variant) {
+    std::vector<uint8_t> out = base;
+    if (out.empty()) return out;
+    const size_t cut =
+        (static_cast<size_t>(i * 7 + variant * 13) % out.size()) + 1;
+    out.resize(cut);
+    if (!out.empty()) out[0] ^= static_cast<uint8_t>(i + variant);
+    if (out.size() > 1) out.back() ^= static_cast<uint8_t>(i);
+    for (int k = 0; k < 16; ++k) {
+        out.push_back(static_cast<uint8_t>(k ^ i ^ variant));
+    }
+    return out;
+}
+
+void corruptCodec(const std::string &name, const std::vector<uint8_t> &bytes,
+                  int i) {
+    if (bytes.empty()) {
+        std::printf("SKIP %s fixture (missing)\n", name.c_str());
+        return;
+    }
+    ortv::DecodeLimits limits;
+    ortv::ImageBuffer out;
+    std::string error;
+    // A truncated/garbled fixture must either reject cleanly or decode a
+    // usable image; it must not crash, leak or touch OOB (ASan/UBSan gate).
+    (void)ortv::decodeImage(bytes.data(), bytes.size(), limits, out, error);
+}
+
+void corruptRound(int i, const std::vector<uint8_t> &gif,
+                  const std::vector<uint8_t> &webp,
+                  const std::vector<uint8_t> &avif) {
     ortv::DecodeLimits limits;
     ortv::ImageBuffer out;
     std::string error;
@@ -99,6 +133,11 @@ void corruptRound(int i) {
         std::fprintf(stderr, "corrupt PNG unexpectedly decoded (round %d)\n", i);
         std::abort();
     }
+
+    // Hand-written GIF parser plus the WebP/AVIF backends on mutated fixtures.
+    corruptCodec("gif", mutate(gif, i, 0), i);
+    corruptCodec("webp", mutate(webp, i, 1), i);
+    corruptCodec("avif", mutate(avif, i, 2), i);
 }
 
 void warpCheck() {
@@ -339,6 +378,7 @@ int main(int argc, char **argv) {
     decodeFixture(dir, "truncated.png", false);
     decodeFixture(dir, "oversized.png", false);
     decodeFixture(dir, "oversized-pixels.png", false);
+    decodeFixture(dir, "oversized.jpg", false);
     decodeFixture(dir, "cmyk.jpg", false);
     decodeFixture(dir, "unsupported.bin", false);
 
@@ -356,8 +396,11 @@ int main(int argc, char **argv) {
     decodeFixture(dir, "oversized.gif", false);
 
     // Repeated corrupt rounds to stress session alloc/free and longjmp unwind.
+    const std::vector<uint8_t> gif = readFile(dir + "/palette.gif");
+    const std::vector<uint8_t> webp = readFile(dir + "/palette.webp");
+    const std::vector<uint8_t> avif = readFile(dir + "/palette.avif");
     for (int i = 0; i < 200; ++i) {
-        corruptRound(i);
+        corruptRound(i, gif, webp, avif);
     }
 
 #ifdef ORTV_TEST_JPEG_FAULT

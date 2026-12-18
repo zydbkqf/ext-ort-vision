@@ -27,7 +27,8 @@ bool imagickAdapterAvailable();
 
 /* Decode from a PHP Imagick object.  Throws DecodeError when imagick is
  * unavailable, the zval is not an Imagick object, or the blob cannot be
- * decoded. */
+ * decoded.  Throws PendingPhpException when the Imagick method itself raised
+ * a PHP exception; the caller leaves EG(exception) untouched in that case. */
 void decodeFromImagick(zval *imagickObject, const DecodeLimits &limits,
                        ImageBuffer &out);
 

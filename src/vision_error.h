@@ -18,6 +18,17 @@ public:
         : std::runtime_error(message) {}
 };
 
+/*
+ * Thrown only when the invoked adapter method (e.g. Imagick::getImageBlob)
+ * raised a pending PHP exception.  Unlike DecodeError it carries no message:
+ * the caller must leave EG(exception) untouched and let that original PHP
+ * exception propagate, instead of converting it into a decode failure.
+ */
+class PendingPhpException : public std::exception {
+public:
+    const char *what() const noexcept override { return "pending php exception"; }
+};
+
 /* Overflow-checked product of non-negative sizing factors.  Prevents a size_t
  * wrap (notably on 32-bit builds) from allocating a tiny buffer that is then
  * filled out of bounds. */

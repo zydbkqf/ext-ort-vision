@@ -96,6 +96,19 @@ Missing optional adapters (GD, Imagick) and missing model fixtures skip; they
 are not failures. A real-model PHPT that fails to load its pinned fixture is a
 fetch/hash problem, not a model-behavior result.
 
+### Known coverage gaps
+
+- Session-path overflow guards (`Ocr::detectLines` / `recognize`) reuse the
+  shared `decodeDbHead` / `decodeRecognitionHead` shape validation covered by
+  `073-head-shape-overflow.phpt`. A dedicated session-path overflow test would
+  require a model whose output descriptor is pathological; that cannot be
+  produced from PHP, so the session wrapper's validation branch is not
+  directly exercised.
+- The value-object clone handlers' null-member path is covered by `072`; the
+  deep-copy branch of a populated `Detection` / `DetectionResult` /
+  `TextRegion` / `TextLine` is not cloned in a PHPT (only the populated
+  `Image` clone is asserted there).
+
 ## CI gates (`.github/workflows/`)
 
 - `ci.yml`

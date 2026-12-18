@@ -234,12 +234,17 @@ jobs:
           $composer.require.PSObject.Properties.Remove('ext-onnxruntime')
           $composer | ConvertTo-Json -Depth 10 | Set-Content composer.json -Encoding utf8
 
+      # Comma-separated SDK deps provisioned before configure.  giflib is not in
+      # the php-sdk/pecl dep indexes, so GIF is left out on Windows (the codec
+      # compiles to a stub when its header/library are absent).  libavif ships
+      # its own aom_a.lib inside the dep archive.
       - name: Build the extension (config.w32 / nmake)
         uses: php/php-windows-builder/extension@v1
         with:
           php-version: "8.6"
           arch: x64
           ts: nts
+          libs: libjpeg-turbo,libpng,zlib,libwebp,libavif
           args: --with-webp --with-avif
           run-tests: false
 

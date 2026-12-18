@@ -73,23 +73,6 @@ void consumeExtension(GifFileType *gif, int &transparent) {
     }
 }
 
-/* Map an encoded (pass-order) row index to the real frame row for an
- * interlaced GIF; identity for sequential frames. */
-int interlacedRow(int encodedRow, int height) {
-    static const int offset[4] = {0, 4, 2, 1};
-    static const int jump[4] = {8, 8, 4, 2};
-    int row = 0;
-    for (int p = 0; p < 4; ++p) {
-        for (int r = offset[p]; r < height; r += jump[p]) {
-            if (row == encodedRow) {
-                return r;
-            }
-            ++row;
-        }
-    }
-    return encodedRow;
-}
-
 }  // namespace
 
 void decodeGif(const uint8_t *bytes, size_t length,
@@ -158,9 +141,21 @@ void decodeGif(const uint8_t *bytes, size_t length,
         }
 
         std::vector<int> realRow(static_cast<size_t>(frame.Height));
-        for (int32_t i = 0; i < frame.Height; ++i) {
-            realRow[static_cast<size_t>(i)] =
-                frame.Interlace ? interlacedRow(i, frame.Height) : i;
+        if (frame.Interlace) {
+            static constexpr int offsets[4] = {0, 4, 2, 1};
+            static constexpr int jumps[4] = {8, 8, 4, 2};
+
+            int32_t encoded = 0;
+            for (int pass = 0; pass < 4; ++pass) {
+                for (int32_t row = offsets[pass]; row < frame.Height;
+                     row += jumps[pass]) {
+                    realRow[static_cast<size_t>(encoded++)] = row;
+                }
+            }
+        } else {
+            for (int32_t i = 0; i < frame.Height; ++i) {
+                realRow[static_cast<size_t>(i)] = i;
+            }
         }
 
         std::vector<GifPixelType> row(static_cast<size_t>(frame.Width));

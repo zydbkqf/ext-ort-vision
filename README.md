@@ -289,6 +289,10 @@ shape as the corresponding raw head:
   `Segmenter::segment`. Options: `modelW/modelH` (640), `pad`, plus the
   segmenter thresholds.
 
+A worked YOLO11 + PP-OCRv4 pipeline, written both against raw core sessions and
+through these runners side by side, is in
+[`docs/EXAMPLE-CORE-VS-VISION-YOLO-OCR.md`](docs/EXAMPLE-CORE-VS-VISION-YOLO-OCR.md).
+
 ## Platforms
 
 | Platform | Status |

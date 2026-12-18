@@ -60,6 +60,22 @@ zend_object_handlers region_handlers;
 zend_object_handlers line_handlers;
 zend_object_handlers tracker_handlers;
 
+/* PHP 8.4 introduced zend_register_internal_class_with_flags().  Older 8.x
+ * releases expose only zend_register_internal_class_ex(); set the same class
+ * flags after registration so the public class surface stays identical. */
+zend_class_entry *registerClassWithFlags(
+    zend_class_entry *ce, zend_class_entry *parent, uint32_t flags) {
+#if PHP_VERSION_ID >= 80400
+    return zend_register_internal_class_with_flags(ce, parent, flags);
+#else
+    zend_class_entry *registered = zend_register_internal_class_ex(ce, parent);
+    if (registered != nullptr) {
+        registered->ce_flags |= flags;
+    }
+    return registered;
+#endif
+}
+
 static void throwDecodeError(const std::string &message);
 static void convertCppException();
 
@@ -4079,60 +4095,60 @@ PHP_MINIT_FUNCTION(ort_vision) {
         zend_register_internal_class_ex(&ce, spl_ce_RuntimeException);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Image", image_methods);
-    image_ce = zend_register_internal_class_with_flags(
+    image_ce = registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Detector", detector_methods);
-    zend_register_internal_class_with_flags(
+    registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Detection", detection_methods);
-    detection_ce = zend_register_internal_class_with_flags(
+    detection_ce = registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "DetectionResult",
                         detection_result_methods);
-    detection_result_ce = zend_register_internal_class_with_flags(
+    detection_result_ce = registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "TextRegion", text_region_methods);
-    text_region_ce = zend_register_internal_class_with_flags(
+    text_region_ce = registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "TextLine", text_line_methods);
-    text_line_ce = zend_register_internal_class_with_flags(
+    text_line_ce = registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Ocr", ocr_methods);
-    ocr_ce = zend_register_internal_class_with_flags(
+    ocr_ce = registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Tracker", tracker_methods);
-    tracker_ce = zend_register_internal_class_with_flags(
+    tracker_ce = registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Classifier", classifier_methods);
-    zend_register_internal_class_with_flags(
+    registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Embedder", embedder_methods);
-    zend_register_internal_class_with_flags(
+    registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Document", document_methods);
-    zend_register_internal_class_with_flags(
+    registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Face", face_methods);
-    zend_register_internal_class_with_flags(
+    registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Pose", pose_methods);
-    zend_register_internal_class_with_flags(
+    registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     INIT_NS_CLASS_ENTRY(ce, "OnnxRuntime\\Vision", "Segmenter", segmenter_methods);
-    zend_register_internal_class_with_flags(
+    registerClassWithFlags(
         &ce, nullptr, ZEND_ACC_FINAL | ZEND_ACC_NO_DYNAMIC_PROPERTIES);
 
     std::memcpy(&image_handlers, zend_get_std_object_handlers(),

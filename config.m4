@@ -212,6 +212,7 @@ ORT_VISION_CORE_HEADER=""
 for ortv_core_cand in \
   "$abs_srcdir/../ext-onnxruntime/include" \
   "$abs_srcdir/ext-onnxruntime/include" \
+  "$($PHP_CONFIG --include-dir)/include" \
   "$($PHP_CONFIG --include-dir)"; do
   if test -f "$ortv_core_cand/php_ort_core_api.h"; then
     ORT_VISION_CORE_HEADER="$ortv_core_cand/php_ort_core_api.h"

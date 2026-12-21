@@ -74,16 +74,16 @@ jobs:
           ref: ${{ env.CORE_REF }}
           path: ext-onnxruntime
 
-      # The builder treats every composer `ext-*` requirement as a pecl-published
-      # companion. The core is a private source sibling, not a pecl package: the
-      # fetch would hit pecl.php.net/get/onnxruntime->=0.5.17 (404). Drop the
-      # require before the builder scans composer.json; the ABI incompatibility
-      # is still rejected at load time in core_bridge.cpp.
+      # The builder treats composer requirements for a sibling/non-PHP package
+      # as a pecl-published companion. The core is a private source sibling, not
+      # a pecl package: the fetch would hit pecl.php.net/get/<name>->=0.5.17
+      # (404). Drop the require before the builder scans composer.json; the ABI
+      # incompatibility is still rejected at load time in core_bridge.cpp.
       - name: Drop private companion require for the builder scan
         shell: pwsh
         run: |
           $composer = Get-Content composer.json -Raw | ConvertFrom-Json
-          $composer.require.PSObject.Properties.Remove('ext-onnxruntime')
+          $composer.require.PSObject.Properties.Remove('zydbkqf/ext-onnxruntime')
           $composer | ConvertTo-Json -Depth 10 | Set-Content composer.json -Encoding utf8
 
       - name: Build the extension (config.w32 / nmake)

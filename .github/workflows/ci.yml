@@ -204,21 +204,20 @@ jobs:
           ref: 0.5.17
           path: ext-onnxruntime
 
-      # The builder treats every composer `ext-*` requirement as a pecl-published
-      # companion. A version-constrained private sibling can't be served: the fetch
-      # hits pecl.php.net/get/onnxruntime->=0.5.17 (404), and the local skip check
-      # only matches a plain php_<name>.dll, not the constraint-suffixed name.
-      # The core is a private source sibling, not a pecl package; on this advisory
-      # working copy only, drop the ext-onnxruntime require before the builder scans
-      # composer.json. The committed composer.json keeps the >=0.5.17 pin, and the
-      # ABI incompatibility is still rejected at load time in core_bridge.cpp. The
-      # ABI header comes from the sibling checkout above; the vision build does not
-      # link or load the core module at compile time.
+      # The builder treats composer requirements for a sibling/non-PHP package as
+      # a pecl-published companion. The private core sibling can't be served: the
+      # fetch hits pecl.php.net/get/<name>->=0.5.17 (404). The core is a private
+      # source sibling, not a pecl package; on this advisory working copy only,
+      # drop the core require before the builder scans composer.json. The
+      # committed composer.json keeps the >=0.5.17 pin, and the ABI
+      # incompatibility is still rejected at load time in core_bridge.cpp. The
+      # ABI header comes from the sibling checkout above; the vision build does
+      # not link or load the core module at compile time.
       - name: Drop private companion require for the builder scan
         shell: pwsh
         run: |
           $composer = Get-Content composer.json -Raw | ConvertFrom-Json
-          $composer.require.PSObject.Properties.Remove('ext-onnxruntime')
+          $composer.require.PSObject.Properties.Remove('zydbkqf/ext-onnxruntime')
           $composer | ConvertTo-Json -Depth 10 | Set-Content composer.json -Encoding utf8
 
       # Comma-separated SDK deps provisioned before configure.  giflib is not in

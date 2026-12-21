@@ -14,9 +14,9 @@
   <email>denischeung@users.noreply.github.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-20</date>
+ <date>2026-12-21</date>
  <version>
-  <release>0.5.2</release>
+  <release>0.5.3</release>
   <api>0.1.0</api>
  </version>
  <stability>
@@ -24,7 +24,7 @@
   <api>beta</api>
  </stability>
  <license uri="https://opensource.org/licenses/MIT">MIT</license>
-<notes>Vision adapter on top of ext-onnxruntime >= 0.5.17 (ABI v1 C table). Image decode covers JPEG, PNG, WebP, GIF and AVIF (first frame only), with EXIF orientation applied at decode time and pixel/byte budgets gated before pixel allocation. Runners: YOLOv8/v10/v11 detection with class-aware NMS, PP-OCRv4/v5/v6 DB detection and CTC recognition, BlazeFace detection, MoveNet pose, YOLOv8-seg masks, ImageNet classification, image embeddings, 5-point face recognition alignment, document quad/mask, and a greedy IoU cross-frame tracker. GD/Imagick adapters are optional and resolve their symbols lazily; real model fixtures and natural-photo samples are not packaged, and the PHPTs skip when they are absent.</notes>
+<notes>Vision adapter on top of ext-onnxruntime >= 0.5.18 (ABI v1 C table). Image decode covers JPEG, PNG, WebP, GIF and AVIF (first frame only), with EXIF orientation applied at decode time and pixel/byte budgets gated before pixel allocation. Runners: YOLOv8/v10/v11 detection with class-aware NMS, PP-OCRv4/v5/v6 DB detection and CTC recognition, BlazeFace detection, MoveNet pose, YOLOv8-seg masks, ImageNet classification, image embeddings, 5-point face recognition alignment, document quad/mask, and a greedy IoU cross-frame tracker. GD/Imagick adapters are optional and resolve their symbols lazily; real model fixtures and natural-photo samples are not packaged, and the PHPTs skip when they are absent.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -241,7 +241,7 @@
    </pearinstaller>
    <extension>
     <name>onnxruntime</name>
-    <min>0.5.17</min>
+    <min>0.5.18</min>
    </extension>
   </required>
  </dependencies>

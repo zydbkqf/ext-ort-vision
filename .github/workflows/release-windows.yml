@@ -57,7 +57,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
       CHECKOUT_REF: ${{ github.event.release.tag_name || inputs.ref || inputs.tag }}
-      CORE_REF: "0.5.17"
+      CORE_REF: "0.5.18"
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.matrix.outputs.matrix) }}
@@ -76,7 +76,7 @@ jobs:
 
       # The builder treats composer requirements for a sibling/non-PHP package
       # as a pecl-published companion. The core is a private source sibling, not
-      # a pecl package: the fetch would hit pecl.php.net/get/<name>->=0.5.17
+      # a pecl package: the fetch would hit pecl.php.net/get/<name>->=0.5.18
       # (404). Drop the require before the builder scans composer.json; the ABI
       # incompatibility is still rejected at load time in core_bridge.cpp.
       - name: Drop private companion require for the builder scan

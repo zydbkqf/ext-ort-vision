@@ -18,7 +18,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             php-version: "8.6"
-            core-ref: 0.5.17
+            core-ref: 0.5.18
 
     steps:
       - name: Checkout vision extension
@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       matrix:
         php-version: ["8.0", "8.1", "8.2", "8.3", "8.4", "8.5"]
-        core-ref: ["0.5.17"]
+        core-ref: ["0.5.18"]
 
     steps:
       - name: Checkout vision extension
@@ -201,15 +201,15 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: zydbkqf/ext-onnxruntime
-          ref: 0.5.17
+          ref: 0.5.18
           path: ext-onnxruntime
 
       # The builder treats composer requirements for a sibling/non-PHP package as
       # a pecl-published companion. The private core sibling can't be served: the
-      # fetch hits pecl.php.net/get/<name>->=0.5.17 (404). The core is a private
+      # fetch hits pecl.php.net/get/<name>->=0.5.18 (404). The core is a private
       # source sibling, not a pecl package; on this advisory working copy only,
       # drop the core require before the builder scans composer.json. The
-      # committed composer.json keeps the >=0.5.17 pin, and the ABI
+      # committed composer.json keeps the >=0.5.18 pin, and the ABI
       # incompatibility is still rejected at load time in core_bridge.cpp. The
       # ABI header comes from the sibling checkout above; the vision build does
       # not link or load the core module at compile time.

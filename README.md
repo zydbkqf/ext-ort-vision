@@ -1,7 +1,7 @@
 # PHP ONNX Runtime Vision Extension (`ort_vision`)
 
 A Zend C++ satellite extension that sits on top of the
-[`onnxruntime`](https://github.com/zydbkqf/ext-onnxruntime) core extension. It
+[`ext-onnxruntime`](https://github.com/zydbkqf/ext-onnxruntime) core extension. It
 decodes JPEG/PNG/WebP/GIF/AVIF images into an owned RGB buffer, applies letterbox resize and
 NCHW normalisation, runs inference through the core ABI, and decodes the YOLO
 head with class-aware NMS and inverse letterbox coordinate mapping. It does not
@@ -21,7 +21,7 @@ instead of failing at load time.
 - `phpize` / `php-config` from the same PHP installation that will load the
   module.
 - A C++17 compiler (Apple clang on macOS; g++/clang++ on Linux).
-- The `onnxruntime` core extension **≥ 0.5.17** (ABI v1 C table) loaded in the
+- The `ext-onnxruntime` core extension **≥ 0.5.18** (ABI v1 C table) loaded in the
   same PHP process; the vision module consumes its public ABI header at build
   time but does not link its binary. Older core releases without the C table
   are rejected by the runtime ABI check. The core installs through PIE or from

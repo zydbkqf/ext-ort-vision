@@ -118,7 +118,7 @@ fetch/hash problem, not a model-behavior result.
 
 - `ci.yml`
   - `smoke`: Linux + macOS, NTS PHP 8.6, full PHPT against the released core
-    ABI baseline (`0.5.17`), plus the package-contents check.
+    ABI baseline (`0.5.18`), plus the package-contents check.
   - `compat`: PHP 8.0–8.5 build-only against the baseline core ABI header.
   - `core-main`: advisory, forward-compat against core HEAD; a red job is not a
     release blocker.

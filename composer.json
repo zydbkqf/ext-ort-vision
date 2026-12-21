@@ -28,7 +28,7 @@
     },
     "require": {
         "php": ">=8.0 <8.7",
-        "zydbkqf/ext-onnxruntime": ">=0.5.17"
+        "zydbkqf/ext-onnxruntime": ">=0.5.18"
     },
     "replace": {
         "ext-ort_vision": "*"

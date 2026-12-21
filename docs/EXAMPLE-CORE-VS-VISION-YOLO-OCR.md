@@ -246,7 +246,7 @@ warm medians over several repeats, and report the host CPU flags.
 
 ## Caveats
 
-- The core extension **≥ 0.5.17** (ABI v1 C table) must be loaded; an older core
+- The core extension **≥ 0.5.18** (ABI v1 C table) must be loaded; an older core
   without the C table is rejected by the runtime ABI check.
 - Model contracts: YOLOv8/v10/v11 detection heads; PP-OCRv4/v5/v6 DB + CTC heads.
   Other exports need their own head decoder.

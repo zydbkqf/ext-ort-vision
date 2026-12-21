@@ -205,14 +205,33 @@ esac
 
 dnl --- Core public ABI header (resolved at runtime, not linked) -------------
 dnl The vision extension only consumes the versioned C ABI; it does not link
-dnl against core or ORT.  The header is installed by core's `make install`;
-dnl fall back to the sibling core checkout for the local spike when it has not
-dnl been installed yet.
-dnl The sibling core checkout may sit beside this extension (local spike) or
-dnl inside the vision checkout (CI nested checkout); add both candidate include
-dnl dirs.  A missing -I path is harmless to the compiler.
-PHP_ADD_INCLUDE([$abs_srcdir/../ext-onnxruntime/include])
-PHP_ADD_INCLUDE([$abs_srcdir/ext-onnxruntime/include])
+dnl against core or ORT.  Locate the ABI header in the sibling/nested core
+dnl checkout or in an already-installed core include dir; a missing header
+dnl means the core sources/headers are not available for this build.
+ORT_VISION_CORE_HEADER=""
+for ortv_core_cand in \
+  "$abs_srcdir/../ext-onnxruntime/include" \
+  "$abs_srcdir/ext-onnxruntime/include" \
+  "$($PHP_CONFIG --include-dir)"; do
+  if test -f "$ortv_core_cand/php_ort_core_api.h"; then
+    ORT_VISION_CORE_HEADER="$ortv_core_cand/php_ort_core_api.h"
+    PHP_ADD_INCLUDE([$ortv_core_cand])
+    break
+  fi
+done
+if test -z "$ORT_VISION_CORE_HEADER"; then
+  AC_MSG_ERROR([core ABI header php_ort_core_api.h not found; place the sibling ext-onnxruntime checkout beside this extension, or install the onnxruntime core extension first])
+fi
+
+dnl Probe whether the core extension is already loaded in the target PHP.
+dnl Informational only: the module resolves the core ABI lazily at runtime,
+dnl so a build-only checkout without the loaded core is not rejected here.
+AC_MSG_CHECKING([whether the onnxruntime core extension is loaded])
+if "$PHP_EXECUTABLE" -r 'exit(extension_loaded("onnxruntime") ? 0 : 1);' 2>/dev/null; then
+  AC_MSG_RESULT([yes])
+else
+  AC_MSG_RESULT([no; the core ABI is resolved lazily at first use; load onnxruntime before calling vision runners])
+fi
 
 dnl The GD adapter reads PHP bundled GD internals and needs the bundled gd.h
 dnl development header.  When that header is absent the file compiles a stub

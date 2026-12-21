@@ -106,12 +106,16 @@ if (PHP_AVIF != "no") {
 	}
 }
 
-// The core ABI header is resolved at runtime, not linked.  Add the sibling
-// core checkout (local spike or CI nested checkout) to the include path; a
-// missing -I path is harmless to the compiler.
-ADD_FLAG("CFLAGS_ORT_VISION",
-	"/I\"" + configure_module_dirname + "\\..\\ext-onnxruntime\\include\" " +
-	"/I\"" + configure_module_dirname + "\\ext-onnxruntime\\include\"");
+// The core ABI header is resolved at runtime, not linked.  Locate it in the
+// sibling/nested core checkout or the PHP include dir; a missing header aborts
+// the Windows build.  The loaded-core probe is runtime-only here (lazy ABI).
+var ortvCoreSuspects =
+	configure_module_dirname + "\\..\\ext-onnxruntime\\include" + ";" +
+	configure_module_dirname + "\\ext-onnxruntime\\include" + ";" +
+	PHP_PHP_BUILD + "\\include;" + php_usual_include_suspects;
+if (!CHECK_HEADER_ADD_INCLUDE("php_ort_core_api.h", "CFLAGS_ORT_VISION", ortvCoreSuspects)) {
+	ERROR("core ABI header php_ort_core_api.h not found; place the sibling ext-onnxruntime checkout beside this extension, or install the onnxruntime core extension first");
+}
 
 // The GD adapter reads PHP bundled GD internals behind this header.  When the
 // header is absent the file compiles a stub that reports unavailable; the

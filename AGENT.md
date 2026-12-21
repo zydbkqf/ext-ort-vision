@@ -73,6 +73,11 @@ make -j8
   (giflib has no pkg-config file; common prefixes are probed directly).
 - Install `modules/ort_vision.so` into the matching PHP build's `extension_dir`
   and load it **after** the core extension.
+- `configure` locates the core ABI header (`php_ort_core_api.h`) in the
+  sibling/nested checkout or the installed include dir and aborts if absent.
+  Whether core is currently loaded is only an informational probe; the ABI is
+  resolved lazily at first use, so a build-only checkout without loaded core
+  still compiles.
 
 System decode libraries:
 

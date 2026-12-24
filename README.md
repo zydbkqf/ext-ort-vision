@@ -90,6 +90,36 @@ compile that codec out), then `nmake`. The required libjpeg-turbo, libpng and
 zlib come from the PHP SDK deps; optional codecs take `--with-webp=DIR` and
 friends the same way as the POSIX build.
 
+## Usage
+
+Load the ONNX model through the core extension, decode an image blob, and run
+detection through `Detector`:
+
+```php
+<?php
+use OnnxRuntime\Session;
+use OnnxRuntime\Vision\Image;
+use OnnxRuntime\Vision\Detector;
+
+$session = new Session('/path/to/yolo11n.onnx');
+$image = Image::fromBytes(file_get_contents('/path/to/photo.jpg'));
+
+$result = Detector::detect($session, $image, ['conf' => 0.25, 'iou' => 0.45]);
+
+foreach ($result->detections() as $d) {
+    printf(
+        "box=(%.1f, %.1f, %.1f, %.1f) score=%.3f class=%d (%s)\n",
+        $d->x1(), $d->y1(), $d->x2(), $d->y2(),
+        $d->score(), $d->classId(), $d->className(),
+    );
+}
+```
+
+`Image` also accepts a GD image (`Image::fromGd`), an Imagick object
+(`Image::fromImagick`), or a stream resource (`Image::fromStream`). The same
+`$session` can be reused across images. Other heads (`Classifier`, `Ocr`,
+`Segmenter`, ...) expose the core model and result contracts described below.
+
 ## Testing
 
 ```sh

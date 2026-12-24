@@ -1,0 +1,35 @@
+{
+    "name": "zydbkqf/ext-ort-vision-stubs",
+    "type": "library",
+    "description": "IDE and static-analysis stubs for the ort_vision PHP extension (OnnxRuntime\\Vision\\ namespace).",
+    "license": "MIT",
+    "keywords": [
+        "onnx",
+        "onnxruntime",
+        "vision",
+        "yolo",
+        "stubs",
+        "phpstorm",
+        "phpstan",
+        "psalm"
+    ],
+    "authors": [
+        {
+            "name": "Denis Cheung",
+            "email": "zydbkqf@gmail.com"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/zydbkqf/ext-ort-vision/issues",
+        "source": "https://github.com/zydbkqf/ext-ort-vision"
+    },
+    "require": {
+        "php": ">=8.0 <8.7",
+        "zydbkqf/ext-onnxruntime-stubs": ">=0.5.18"
+    },
+    "autoload": {
+        "psr-4": {
+            "OnnxRuntime\\Vision\\": "Vision/"
+        }
+    }
+}
